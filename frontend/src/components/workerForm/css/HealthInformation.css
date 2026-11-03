@@ -1,0 +1,115 @@
+/* Health Information Component - Material-UI Design */
+
+/* Remove any conflicting styles and ensure clean Material-UI implementation */
+.health-information-container {
+  /* Container styles handled by Material-UI Container component */
+}
+
+/* Custom animations for enhanced UX */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideInLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Smooth transitions for interactive elements */
+.health-form-transition {
+  transition: all 0.3s ease-in-out;
+}
+
+/* Custom scrollbar for better UX */
+.health-form-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
+}
+
+.health-form-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.health-form-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.health-form-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgba(0, 0, 0, 0.2);
+  border-radius: 3px;
+}
+
+.health-form-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(0, 0, 0, 0.3);
+}
+
+/* Print styles for accessibility */
+@media print {
+  .health-form-print-hidden {
+    display: none !important;
+  }
+  
+  .health-form-print-visible {
+    display: block !important;
+  }
+}
+
+/* High contrast mode support */
+@media (prefers-contrast: high) {
+  .health-form-high-contrast {
+    border: 2px solid currentColor;
+  }
+}
+
+/* Reduced motion support for accessibility */
+@media (prefers-reduced-motion: reduce) {
+  .health-form-reduced-motion {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Focus styles for better accessibility */
+.health-form-focus-visible:focus-visible {
+  outline: 2px solid #1976d2;
+  outline-offset: 2px;
+}
+
+/* Loading states */
+.health-form-loading {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+/* Error states */
+.health-form-error {
+  border-color: #d32f2f !important;
+}
+
+/* Success states */
+.health-form-success {
+  border-color: #2e7d32 !important;
+}
+
+/* Warning states */
+.health-form-warning {
+  border-color: #ed6c02 !important;
+}
+
+/* Info states */
+.health-form-info {
+  border-color: #0288d1 !important;
+}

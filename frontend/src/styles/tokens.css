@@ -1,0 +1,409 @@
+/*
+ * Paubha — Design Tokens
+ * Mirrors Figma exactly: two layers, always.
+ *   1. Primitives (raw scales, single mode)
+ *   2. Semantic (light + dark) — components ONLY reference semantic tokens.
+ *
+ * Source: Paubha-UI (7JhwsjEdCg2grQsRnK24NF) local variable collections
+ *         Primitives · Semantic (Light/Dark) · Spacing · Grid, and its
+ *         local effect styles. Re-synced 2026-10-05 — see SYNC_LOG.md.
+ */
+
+:root,
+[data-preview-theme="light"] {
+  color-scheme: light;
+
+  /* ============================================================
+     PRIMITIVES
+     ============================================================ */
+
+  --base-white: #ffffff;
+  --base-black: #000000;
+
+  /* brand — true blue; brand/600 is primary */
+  --brand-50: #eff4ff;
+  --brand-100: #dbe5fe;
+  --brand-200: #bfd0fe;
+  --brand-300: #93b0fd;
+  --brand-400: #6187f9;
+  --brand-500: #3b63f5;
+  --brand-600: #2450ea;
+  --brand-700: #1c3fd1;
+  --brand-800: #1e37a9;
+  --brand-900: #1e3485;
+  --brand-950: #172152;
+
+  /* gray — true neutral. 875/925 are the elevated dark-surface steps. */
+  --gray-50: #fafafa;
+  --gray-100: #f5f5f5;
+  --gray-200: #e5e5e5;
+  --gray-300: #d4d4d4;
+  --gray-400: #a3a3a3;
+  --gray-500: #737373;
+  --gray-600: #525252;
+  --gray-700: #404040;
+  --gray-800: #262626;
+  --gray-875: #1c1c1c;
+  --gray-900: #171717;
+  --gray-925: #111111;
+  --gray-950: #0a0a0a;
+
+  /* error */
+  --error-50: #fef3f2;
+  --error-100: #fee4e2;
+  --error-200: #fecdca;
+  --error-300: #fda29b;
+  --error-400: #f97066;
+  --error-500: #f04438;
+  --error-600: #d92d20;
+  --error-700: #b42318;
+  --error-800: #912018;
+  --error-900: #7a271a;
+  --error-950: #55160c;
+
+  /* warning */
+  --warning-50: #fffaeb;
+  --warning-100: #fef0c7;
+  --warning-200: #fedf89;
+  --warning-300: #fec84b;
+  --warning-400: #fdb022;
+  --warning-500: #f79009;
+  --warning-600: #dc6803;
+  --warning-700: #b54708;
+  --warning-800: #93370d;
+  --warning-900: #7a2e0e;
+  --warning-950: #4e1d09;
+
+  /* success */
+  --success-50: #ecfdf3;
+  --success-100: #d1fadf;
+  --success-200: #a6f4c5;
+  --success-300: #6ce9a6;
+  --success-400: #32d583;
+  --success-500: #12b76a;
+  --success-600: #058550;
+  --success-700: #067647;
+  --success-800: #085d3a;
+  --success-900: #074d31;
+  --success-950: #053321;
+
+  /* info — its own ramp (no longer aliases brand) */
+  --info-50: #eff5ff;
+  --info-100: #dbe8fe;
+  --info-200: #bfd4fe;
+  --info-300: #93b4fd;
+  --info-400: #618bf9;
+  --info-500: #3b68f2;
+  --info-600: #2551e0;
+  --info-700: #1e42be;
+  --info-800: #1e3899;
+  --info-900: #1c327d;
+  --info-950: #152151;
+
+  /* spacing — Figma Spacing collection (4px base + micro tiers) */
+  --space-0: 0px;
+  --space-px: 1px;
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 6px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-2xl: 20px;
+  --space-3xl: 24px;
+  --space-4xl: 32px;
+  --space-5xl: 40px;
+  --space-6xl: 48px;
+  --space-7xl: 64px;
+  --space-8xl: 80px;
+  --space-9xl: 96px;
+  --space-10xl: 128px;
+
+  /* radius — squircle-leaning */
+  --radius-none: 0px;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-full: 9999px;
+
+  /* grid — Figma Grid collection. Layout-level values; no component
+     consumes them yet. */
+  --grid-columns-mobile: 4;
+  --grid-columns-tablet: 8;
+  --grid-columns-desktop: 12;
+  --grid-margin-mobile: 16px;
+  --grid-margin-tablet: 24px;
+  --grid-margin-desktop: 32px;
+  --grid-gutter-mobile: 12px;
+  --grid-gutter-tablet: 16px;
+  --grid-gutter-desktop: 24px;
+
+  /* z-index — Figma Elevation collection */
+  --z-hide: -1;
+  --z-base: 0;
+  --z-dropdown: 10;
+  --z-sticky: 20;
+  --z-overlay: 30;
+  --z-modal: 40;
+  --z-popover: 50;
+  --z-toast: 60;
+  --z-tooltip: 70;
+
+  /* motion durations — Figma Motion collection. Its easing/* variables are
+     enum codes (0–4), not curves, so no easing tokens are defined here. */
+  --duration-instant: 0ms;
+  --duration-fast: 100ms;
+  --duration-normal: 200ms;
+  --duration-moderate: 300ms;
+  --duration-slow: 400ms;
+  --duration-slower: 500ms;
+
+  /* ============================================================
+     SEMANTIC — LIGHT
+     ============================================================ */
+
+  --bg-primary: var(--base-white);
+  --bg-secondary: var(--gray-50);
+  --bg-tertiary: var(--gray-100);
+  --bg-elevated: var(--base-white);
+  /* code-only: component-preview frames, not in Figma */
+  --bg-preview: #f8f9fb;
+  --bg-disabled: var(--gray-100);
+  --bg-secondary-hover: var(--gray-100);
+  --bg-tertiary-hover: var(--gray-200);
+  --bg-switch-off: var(--gray-300);
+  --bg-overlay: rgb(0 0 0 / 0.6);
+
+  --bg-brand-solid: var(--brand-600);
+  --bg-brand-solid-hover: var(--brand-700);
+  --bg-brand-solid-active: var(--brand-800);
+  --bg-brand-subtle: var(--brand-50);
+
+  --bg-error-solid: var(--error-600);
+  --bg-error-solid-hover: var(--error-700);
+  --bg-error-solid-active: var(--error-800);
+  --bg-error-subtle: var(--error-50);
+  --bg-warning-solid: var(--warning-600);
+  --bg-warning-subtle: var(--warning-50);
+  --bg-success-solid: var(--success-600);
+  --bg-success-subtle: var(--success-50);
+  --bg-info-solid: var(--info-600);
+  --bg-info-subtle: var(--info-50);
+  /* status icon chips (Alert) — Figma binds the *-100 primitives directly;
+     no semantic exists there yet. Dark values are a code-side choice (the
+     500 step at 24%, one notch above *-subtle) — see SYNC_LOG.md. */
+  --bg-brand-chip: var(--brand-100);
+  --bg-info-chip: var(--info-100);
+  --bg-success-chip: var(--success-100);
+  --bg-warning-chip: var(--warning-100);
+  --bg-error-chip: var(--error-100);
+
+  /* short aliases (landing / legacy utilities) */
+  --bg-brand: var(--bg-brand-solid);
+  --bg-brand-hover: var(--bg-brand-solid-hover);
+
+  --fg-primary: var(--gray-900);
+  --fg-secondary: var(--gray-600);
+  --fg-tertiary: var(--gray-500);
+  --fg-disabled: var(--gray-400);
+  --fg-brand: var(--brand-600);
+  --fg-link: var(--brand-600);
+  --fg-on-brand: var(--base-white);
+  --fg-on-error: var(--base-white);
+  --fg-on-warning: var(--base-white);
+  --fg-on-success: var(--base-white);
+  --fg-error: var(--error-600);
+  --fg-warning: var(--warning-600);
+  --fg-success: var(--success-600);
+  --fg-info: var(--info-700);
+  --fg-on-info: var(--base-white);
+
+  --border-default: var(--gray-200);
+  --border-strong: var(--gray-300);
+  --border-disabled: var(--gray-200);
+  --border-brand: var(--brand-600);
+  --border-error: var(--error-600);
+  --border-warning: var(--warning-600);
+  --border-success: var(--success-600);
+  --border-info: var(--info-300);
+
+  --focus-ring: var(--brand-500);
+  --focus-ring-error: var(--error-500);
+
+  /* ============================================================
+     EFFECTS — brand-tinted shadows (never flat black)
+     ============================================================ */
+
+  /* rgb(30 52 133 / ...) = brand-900 (#1e3485), decomposed since plain CSS
+     can't derive rgb components from a hex custom property. Values match
+     Figma's shadow/* effect styles exactly. */
+  --shadow-xs: 0 1px 2px rgb(30 52 133 / 0.06);
+  --shadow-sm: 0 1px 3px rgb(30 52 133 / 0.08), 0 1px 2px -1px
+    rgb(30 52 133 / 0.06);
+  --shadow-md: 0 4px 8px -2px rgb(30 52 133 / 0.08), 0 2px 4px -2px
+    rgb(30 52 133 / 0.06);
+  --shadow-lg: 0 12px 16px -4px rgb(30 52 133 / 0.1), 0 4px 6px -2px
+    rgb(30 52 133 / 0.05);
+  --shadow-xl: 0 20px 24px -4px rgb(30 52 133 / 0.1), 0 8px 8px -4px
+    rgb(30 52 133 / 0.04);
+  --shadow-2xl: 0 24px 48px -12px rgb(30 52 133 / 0.2);
+
+  /* glow-focus: brand/500 @ 24%, 4px spread, zero blur/offset.
+     rgb(59 99 245) = brand-500 (#3b63f5). Figma's effect style binds the
+     opaque focus/ring variable (100%); the 24% alpha is the locked brand
+     rule (CLAUDE.md) — see SYNC_LOG.md open questions. */
+  --shadow-glow-focus: 0 0 0 4px rgb(59 99 245 / 0.24);
+  /* same shape, focus/ring-error = error/500 (#f04438) */
+  --shadow-glow-focus-error: 0 0 0 4px rgb(240 68 56 / 0.24);
+
+  --blur-sm: 8px;
+  --blur-md: 16px;
+  --blur-lg: 24px;
+}
+
+/* ============================================================
+   SEMANTIC — DARK
+   ============================================================ */
+
+/* Follows the OS setting when no theme class is set, so dark mode works out of
+   the box. An explicit `.light`/`.dark` class (or next-themes) still wins, and a
+   `[data-preview-theme]` pane is unaffected — this rule only matches :root.
+   GENERATED from the .dark block below by `pnpm sync:tokens`; do not edit. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not([data-preview-theme="light"]) {
+    color-scheme: dark;
+
+    --bg-primary: var(--gray-950);
+    --bg-secondary: var(--gray-925);
+    --bg-tertiary: var(--gray-900);
+    --bg-elevated: var(--gray-875);
+    --bg-preview: #16161a;
+    --bg-disabled: var(--gray-900);
+    --bg-secondary-hover: var(--gray-900);
+    --bg-tertiary-hover: var(--gray-800);
+    --bg-switch-off: var(--gray-700);
+    --bg-overlay: rgb(0 0 0 / 0.7);
+
+    --bg-brand-solid: var(--brand-600);
+    --bg-brand-solid-hover: var(--brand-500);
+    --bg-brand-solid-active: var(--brand-800);
+    /* *-subtle in dark: the 500 step at 14% (Figma literal #xxxxxx24) */
+    --bg-brand-subtle: rgb(59 99 245 / 0.14);
+
+    --bg-error-solid: var(--error-600);
+    --bg-error-solid-hover: var(--error-700);
+    --bg-error-solid-active: var(--error-800);
+    --bg-error-subtle: rgb(240 68 56 / 0.14);
+    --bg-warning-solid: var(--warning-600);
+    --bg-warning-subtle: rgb(247 144 9 / 0.14);
+    --bg-success-solid: var(--success-600);
+    --bg-success-subtle: rgb(18 183 106 / 0.14);
+    --bg-info-solid: var(--info-500);
+    --bg-info-subtle: rgb(59 104 242 / 0.14);
+    --bg-info-chip: rgb(59 104 242 / 0.24);
+    --bg-success-chip: rgb(18 183 106 / 0.24);
+    --bg-warning-chip: rgb(247 144 9 / 0.24);
+    --bg-error-chip: rgb(240 68 56 / 0.24);
+
+    --bg-brand: var(--bg-brand-solid);
+    --bg-brand-hover: var(--bg-brand-solid-hover);
+
+    --fg-primary: var(--gray-50);
+    --fg-secondary: var(--gray-400);
+    --fg-tertiary: var(--gray-400);
+    --fg-disabled: var(--gray-600);
+    --fg-brand: var(--brand-400);
+    --fg-link: var(--brand-400);
+    --fg-on-brand: var(--base-white);
+    --fg-on-error: var(--base-white);
+    --fg-on-warning: var(--base-white);
+    --fg-on-success: var(--base-white);
+    --fg-error: var(--error-400);
+    --fg-warning: var(--warning-400);
+    --fg-success: var(--success-400);
+    --fg-info: var(--info-300);
+    --fg-on-info: var(--base-white);
+
+    --border-default: var(--gray-800);
+    --border-strong: var(--gray-700);
+    --border-disabled: var(--gray-800);
+    --border-brand: var(--brand-400);
+    --border-error: var(--error-400);
+    --border-warning: var(--warning-400);
+    --border-success: var(--success-400);
+    --border-info: var(--info-700);
+
+    --focus-ring: var(--brand-400);
+    --focus-ring-error: var(--error-500);
+  }
+}
+
+.dark,
+[data-preview-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-primary: var(--gray-950);
+  --bg-secondary: var(--gray-925);
+  --bg-tertiary: var(--gray-900);
+  --bg-elevated: var(--gray-875);
+  --bg-preview: #16161a;
+  --bg-disabled: var(--gray-900);
+  --bg-secondary-hover: var(--gray-900);
+  --bg-tertiary-hover: var(--gray-800);
+  --bg-switch-off: var(--gray-700);
+  --bg-overlay: rgb(0 0 0 / 0.7);
+
+  --bg-brand-solid: var(--brand-600);
+  --bg-brand-solid-hover: var(--brand-500);
+  --bg-brand-solid-active: var(--brand-800);
+  /* *-subtle in dark: the 500 step at 14% (Figma literal #xxxxxx24) */
+  --bg-brand-subtle: rgb(59 99 245 / 0.14);
+
+  --bg-error-solid: var(--error-600);
+  --bg-error-solid-hover: var(--error-700);
+  --bg-error-solid-active: var(--error-800);
+  --bg-error-subtle: rgb(240 68 56 / 0.14);
+  --bg-warning-solid: var(--warning-600);
+  --bg-warning-subtle: rgb(247 144 9 / 0.14);
+  --bg-success-solid: var(--success-600);
+  --bg-success-subtle: rgb(18 183 106 / 0.14);
+  --bg-info-solid: var(--info-500);
+  --bg-info-subtle: rgb(59 104 242 / 0.14);
+  --bg-info-chip: rgb(59 104 242 / 0.24);
+  --bg-success-chip: rgb(18 183 106 / 0.24);
+  --bg-warning-chip: rgb(247 144 9 / 0.24);
+  --bg-error-chip: rgb(240 68 56 / 0.24);
+
+  --bg-brand: var(--bg-brand-solid);
+  --bg-brand-hover: var(--bg-brand-solid-hover);
+
+  --fg-primary: var(--gray-50);
+  --fg-secondary: var(--gray-400);
+  --fg-tertiary: var(--gray-400);
+  --fg-disabled: var(--gray-600);
+  --fg-brand: var(--brand-400);
+  --fg-link: var(--brand-400);
+  --fg-on-brand: var(--base-white);
+  --fg-on-error: var(--base-white);
+  --fg-on-warning: var(--base-white);
+  --fg-on-success: var(--base-white);
+  --fg-error: var(--error-400);
+  --fg-warning: var(--warning-400);
+  --fg-success: var(--success-400);
+  --fg-info: var(--info-300);
+  --fg-on-info: var(--base-white);
+
+  --border-default: var(--gray-800);
+  --border-strong: var(--gray-700);
+  --border-disabled: var(--gray-800);
+  --border-brand: var(--brand-400);
+  --border-error: var(--error-400);
+  --border-warning: var(--warning-400);
+  --border-success: var(--success-400);
+  --border-info: var(--info-700);
+
+  --focus-ring: var(--brand-400);
+  --focus-ring-error: var(--error-500);
+}

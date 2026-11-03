@@ -1,0 +1,13 @@
+{
+  "$schema": "https://paubha.tech/schema.json",
+  "registry": "https://paubha.tech/r",
+  "aliases": {
+    "components": "src/components/ui",
+    "lib": "src/lib"
+  },
+  "tailwind": {
+    "tokens": "src/styles/tokens.css",
+    "theme": "src/styles/theme.css",
+    "css": "src/index.css"
+  }
+}
