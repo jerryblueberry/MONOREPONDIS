@@ -25,6 +25,7 @@ const connectDB = require('./config/db');
 const WorkerOtherCertificationsRoutes = require('./routes/worker-other-certifications');
 const DemoRoutes  = require('./demo-ocr/routes/demo-routes')
 const MindeeRoutes = require('./demo-mindee/routes/mindee-routes');
+const DocumentOcrRoutes = require('./routes/document-ocr-routes');
 const Timesheet = require('./routes/timesheet-routes')
 const ProgressNote = require('./routes/progress-note-routes')
 const NotificationRoutes = require('./routes/notification-routes');
@@ -132,6 +133,7 @@ app.use('/api/v1/upcoming-holidays', UpcomingHolidaysRoutes);
 app.use('/api/v1/other-certifications', WorkerOtherCertificationsRoutes);
 app.use('/api/v1/demo-ocr',DemoRoutes);
 app.use('/api/v1/demo-mindee',MindeeRoutes);
+app.use('/api/v1/documents', DocumentOcrRoutes);
 app.use('/api/v1/timesheet',Timesheet)
 app.use('/api/v1/progress-note',ProgressNote);
 app.use('/api/v1/notifications', NotificationRoutes);

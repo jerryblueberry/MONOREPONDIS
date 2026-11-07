@@ -6,6 +6,7 @@ import { getCompletenessStatusText } from './utils/helpers';
 const SECTION_LABELS = {
   basicInfo: 'Profile',
   workHistory: 'Work history',
+  references: 'References',
   availability: 'Availability',
   certifications: 'Certifications',
   healthInformation: 'Health info',

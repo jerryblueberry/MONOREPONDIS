@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import PropTypes from 'prop-types';
 import RichTextField, { plainTextLength } from '../ui/rich-text/RichTextField';
+import { reflowSummaryHtml } from '../../lib/documentOcr/mapCvOcrToProfile';
 
 const VALIDATION_CONFIG = {
   minLength: 0,
@@ -27,7 +28,7 @@ const WorkerBiographySection = ({
   const [biography, setBiography] = useState(value || '');
 
   useEffect(() => {
-    const next = value || '';
+    const next = reflowSummaryHtml(value || '');
     setBiography((prev) => (prev === next ? prev : next));
   }, [value]);
 
@@ -86,7 +87,7 @@ const WorkerBiographySection = ({
         disabled={disabled}
         error={validationError || ''}
         showCount={false}
-        editorClassName="[&_.ql-editor]:min-h-[12rem] sm:[&_.ql-editor]:min-h-[14rem]"
+        editorClassName="[&_.ql-editor]:min-h-24"
       />
     </div>
   );

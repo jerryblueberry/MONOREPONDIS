@@ -100,21 +100,190 @@ export const formatFieldLabel = (field) => {
  * @returns {boolean}
  */
 export const isCertFullyComplete = (certType, selectedCerts) => {
-  const cert = selectedCerts.find(c => c.certificationType === certType._id);
+  const cert = selectedCerts.find(
+    (c) => String(c.certificationType || '') === String(certType._id || ''),
+  );
   if (!cert) return false;
-  
+
   // Check all required fields
-  const allFieldsFilled = certType.requiredFields.every(f => {
+  const allFieldsFilled = certType.requiredFields.every((f) => {
     if (f === 'degree') {
       return !isDegreeMissing(cert[f]);
     }
+    if (f === 'insuranceType') {
+      if (Array.isArray(cert[f])) return cert[f].length > 0;
+      return !!cert[f] && cert[f] !== 'Other';
+    }
     return !!cert[f];
   });
-  
+
   // Check document requirement
   const docsFilled = !certType.documentRequired || (cert.documents && cert.documents.length > 0);
-  
+
   return allFieldsFilled && docsFilled;
+};
+
+const VISA_RESIDENCY_STATUSES = [
+  'StudentVisa',
+  'TemporaryGraduateVisa',
+  'TSS',
+  'BridgingVisa',
+  'OtherTemporaryVisa',
+];
+
+/**
+ * Certs that apply for every residency (education, AllResidents packs).
+ * These should survive a residency-status change with their documents intact.
+ */
+export const isSharedAcrossResidency = (certType) => {
+  if (!certType) return false;
+  if (certType.isEducation) return true;
+  if (certType.acceptableFor === 'AllResidents') return true;
+  if (isWorkingWithChildrenCheckType(certType)) return true;
+  return false;
+};
+
+/**
+ * Identity / citizenship / visa docs that depend on the selected residency.
+ */
+export const isResidencySpecificCert = (certType) => {
+  if (!certType) return false;
+  if (isSharedAcrossResidency(certType)) return false;
+  if (certType.isCitizenshipProof) return true;
+  if (certType.isVisa) return true;
+  if (certType.category === 'Identity' && certType.acceptableFor !== 'AllResidents') return true;
+  return ['Citizens', 'NZCitizens', 'PermanentResidents', 'Foreigners'].includes(
+    certType.acceptableFor,
+  );
+};
+
+/**
+ * Build the required certification type list for a residency status.
+ * Kept in one place so step 0 (residency) and step 1/2 (certs) stay aligned.
+ */
+export const computeRequiredCertificationTypes = (residencyStatus, certificationTypes = []) => {
+  if (!residencyStatus || !certificationTypes.length) return [];
+
+  const required = [];
+  const requiredCertIds = new Set();
+
+  const addCert = (cert) => {
+    if (!cert || requiredCertIds.has(cert._id)) return;
+    required.push(cert);
+    requiredCertIds.add(cert._id);
+  };
+
+  const addSpecificVisaType = (visaName) => {
+    const visaCert = certificationTypes.find((cert) => cert.name === visaName && cert.isVisa);
+    addCert(visaCert);
+  };
+
+  certificationTypes.forEach((cert) => {
+    if (cert.isEducation) addCert(cert);
+  });
+
+  switch (residencyStatus) {
+    case 'Citizen':
+      certificationTypes.forEach((cert) => {
+        if (cert.isCitizenshipProof && cert.acceptableFor === 'Citizens') addCert(cert);
+      });
+      break;
+    case 'NZCitizen':
+      certificationTypes.forEach((cert) => {
+        if (cert.isCitizenshipProof && cert.acceptableFor === 'NZCitizens') addCert(cert);
+      });
+      addSpecificVisaType('Special Category Visa (Subclass 444)');
+      break;
+    case 'PermanentResident':
+      certificationTypes.forEach((cert) => {
+        if (cert.acceptableFor === 'PermanentResidents') addCert(cert);
+      });
+      break;
+    case 'StudentVisa':
+      addSpecificVisaType('Student Visa (Subclass 500)');
+      break;
+    case 'TemporaryGraduateVisa':
+      addSpecificVisaType('Temporary Graduate Visa (Subclass 485)');
+      break;
+    case 'TSS':
+      addSpecificVisaType('Temporary Skill Shortage Visa (Subclass 482)');
+      break;
+    case 'BridgingVisa':
+      addSpecificVisaType('Bridging Visa');
+      break;
+    case 'OtherTemporaryVisa':
+      certificationTypes.forEach((cert) => {
+        if (
+          cert.isVisa
+          && ![
+            'Student Visa (Subclass 500)',
+            'Temporary Graduate Visa (Subclass 485)',
+            'Temporary Skill Shortage Visa (Subclass 482)',
+            'Bridging Visa',
+          ].includes(cert.name)
+        ) {
+          addCert(cert);
+        }
+      });
+      break;
+    default:
+      break;
+  }
+
+  certificationTypes.forEach((cert) => {
+    if (cert.category !== 'Identity') return;
+    const isAcceptable =
+      cert.acceptableFor === 'AllResidents'
+      || (residencyStatus === 'Citizen' && cert.acceptableFor === 'Citizens')
+      || (residencyStatus === 'NZCitizen' && cert.acceptableFor === 'NZCitizens')
+      || (residencyStatus === 'PermanentResident' && cert.acceptableFor === 'PermanentResidents')
+      || (VISA_RESIDENCY_STATUSES.includes(residencyStatus) && cert.acceptableFor === 'Foreigners');
+    if (isAcceptable) addCert(cert);
+  });
+
+  certificationTypes.forEach((cert) => {
+    if (
+      (cert.category === 'Professional'
+        || cert.category === 'Training'
+        || cert.category === 'Background Check'
+        || cert.category === 'Insurance')
+      && cert.acceptableFor === 'AllResidents'
+    ) {
+      addCert(cert);
+    }
+  });
+
+  return required;
+};
+
+/**
+ * Keep shared / still-required certs when residency changes; drop only
+ * residency-specific docs that no longer apply.
+ */
+export const filterCertsForResidencyChange = ({
+  selectedCerts = [],
+  certificationTypes = [],
+  nextRequiredCerts = [],
+}) => {
+  const nextRequiredIds = new Set(nextRequiredCerts.map((cert) => cert._id));
+
+  return selectedCerts.filter((cert) => {
+    const typeId = cert?.certificationType?._id || cert?.certificationType;
+    const type = certificationTypes.find((item) => item._id === typeId);
+    if (!type) return false;
+
+    // Still required for the new residency → keep (with documents)
+    if (nextRequiredIds.has(type._id)) return true;
+
+    // Shared across all residencies → keep even if optional (e.g. WWCC)
+    if (isSharedAcrossResidency(type)) return true;
+
+    // Old citizenship / visa / identity proof for another residency → drop
+    if (isResidencySpecificCert(type)) return false;
+
+    // Unknown non-specific extras → keep
+    return true;
+  });
 };
 
 /**

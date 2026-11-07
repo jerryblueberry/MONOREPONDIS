@@ -27,13 +27,14 @@ const isEndBeforeStart = (job) => {
   return start != null && end != null && end < start;
 };
 
-const WorkHistoryForm = ({ onNextStep }) => {
-  // Access store state with selectors for targeted re-renders
+const WorkHistoryForm = ({ onNextStep, section = 'references' }) => {
   const workHistory = useOnboardingStore((state) => state.workHistory, shallow);
   const prevStep = useOnboardingStore((state) => state.prevStep);
-  const workHistoryStepComplete = useOnboardingStore(
-    (state) => state.profileCompleteness?.completedSections?.workHistory
-  );
+  const sectionComplete = useOnboardingStore((state) => (
+    section === 'references'
+      ? state.profileCompleteness?.completedSections?.references
+      : state.profileCompleteness?.completedSections?.workHistory
+  ));
 
   const updateWorkHistory = useOnboardingStore(
     (state) => state.updateWorkHistory
@@ -42,7 +43,9 @@ const WorkHistoryForm = ({ onNextStep }) => {
   const removeJob = useOnboardingStore((state) => state.removeJob);
 
   // Setup mutation for API interaction
-  const { mutate: saveWorkHistory, isPending } = useWorkHistoryMutation();
+  const { mutate: saveWorkHistory, isPending } = useWorkHistoryMutation({
+    mode: section === 'references' ? 'references' : 'jobs',
+  });
   const baselineRef = useRef(null);
 
   // Local state for form management
@@ -85,69 +88,71 @@ const WorkHistoryForm = ({ onNextStep }) => {
   }, [localWorkHistory]);
   
   useEffect(() => {
-    if (workHistory && !hasInitializedFromStore) {
-      const storeJobs = workHistory.jobs || [];
-      
-      // Best Practice: Normalize to ONLY ONE job on initial load
-      // If store has multiple jobs (from API/localStorage), normalize to first one only
-      // This ensures consistent UI - only one card shows initially
-      // User can add more via "Add Another Experience" button
-      let normalizedJobs = [];
-      
-      if (storeJobs.length > 0) {
-        normalizedJobs = [storeJobs[0]];
-        
-        // Best Practice: Also normalize store if it has multiple jobs
-        // This ensures consistency between store and local state
-        if (storeJobs.length > 1) {
-          // Update store to match normalized state (only first job)
-          updateWorkHistory({
-            ...workHistory,
-            jobs: normalizedJobs,
+    const storeReferences = [...(workHistory?.references || [])];
+    const storeJobs = workHistory?.jobs || [];
+    const meaningfulReferences = storeReferences.some(
+      (reference) => reference?.name || reference?.email || reference?.phone
+    );
+
+    if (!hasInitializedFromStore) {
+      if (section === 'references') {
+        while (storeReferences.length < 2) {
+          storeReferences.push({
+            name: '',
+            company: '',
+            phone: '',
+            email: '',
+            position: '',
           });
         }
-      } else {
-        normalizedJobs = [{
+      }
+
+      const nextLocal = {
+        jobs: (storeJobs.length ? storeJobs : [{
+          title: '',
           company: '',
-          position: '',
           startDate: '',
           endDate: '',
           currentlyWorking: false,
           description: '',
-        }];
-      }
-      
-      const nextLocal = {
-        jobs: normalizedJobs.map(job => ({
+        }]).map((job) => ({
           ...job,
+          title: job.title || job.position || '',
           startDate: job.startDate ? new Date(job.startDate) : null,
           endDate: job.endDate ? new Date(job.endDate) : null,
           currentlyWorking: job.currentlyWorking ?? job.current ?? false,
         })),
-        noWorkHistory: workHistory.noWorkHistory || false,
-        references: workHistory.references || [],
+        noWorkHistory: workHistory?.noWorkHistory || false,
+        references: storeReferences,
       };
       setLocalWorkHistory(nextLocal);
       baselineRef.current = stableSerialize(buildWorkHistoryPayload(nextLocal));
       setHasInitializedFromStore(true);
-    } else if (!workHistory && !hasInitializedFromStore) {
-      const emptyLocal = {
-        jobs: [{
-          company: '',
-          position: '',
-          startDate: '',
-          endDate: '',
-          currentlyWorking: false,
-          description: '',
-        }],
-        noWorkHistory: false,
-        references: [],
-      };
-      setLocalWorkHistory(emptyLocal);
-      baselineRef.current = stableSerialize(buildWorkHistoryPayload(emptyLocal));
-      setHasInitializedFromStore(true);
+      return;
     }
-  }, [workHistory, hasInitializedFromStore, updateWorkHistory, buildWorkHistoryPayload]);
+
+    if (section === 'references' && meaningfulReferences) {
+      setLocalWorkHistory((prev) => {
+        const localBlank = (prev.references || []).every(
+          (reference) => !reference?.name && !reference?.email && !reference?.phone
+        );
+        if (!localBlank) return prev;
+        const nextReferences = storeReferences.slice(0, 2);
+        while (nextReferences.length < 2) {
+          nextReferences.push({
+            name: '',
+            company: '',
+            phone: '',
+            email: '',
+            position: '',
+          });
+        }
+        const nextLocal = { ...prev, references: nextReferences };
+        baselineRef.current = stableSerialize(buildWorkHistoryPayload(nextLocal));
+        return nextLocal;
+      });
+    }
+  }, [workHistory, hasInitializedFromStore, buildWorkHistoryPayload, section]);
 
 
   // Job management functions - SaaS-Level Best Practice
@@ -478,6 +483,7 @@ const WorkHistoryForm = ({ onNextStep }) => {
     let missingFields = [];
 
     // Validate work history
+    if (section !== 'references') {
     if (!localWorkHistory.jobs || localWorkHistory.jobs.length === 0) {
       errors.jobs = 'At least one job is required';
       isValid = false;
@@ -532,10 +538,9 @@ const WorkHistoryForm = ({ onNextStep }) => {
         }
       });
     }
+    }
 
-    // CV validation removed - CV is now in Step 1 (Profile)
-
-    // Enhanced references validation - now mandatory with detailed feedback
+    if (section !== 'jobs') {
     if (!localWorkHistory.references || localWorkHistory.references.length !== 2) {
       errors.references = 'Exactly two references are required';
       isValid = false;
@@ -606,6 +611,7 @@ const WorkHistoryForm = ({ onNextStep }) => {
         }
       });
     }
+    }
 
     setFormErrors(errors);
     
@@ -628,7 +634,7 @@ const WorkHistoryForm = ({ onNextStep }) => {
     // Store first error key for submit handler to focus and toast
     const firstErrorKey = Object.keys(errors)[0] || null;
     return { isValid, firstErrorKey, errors };
-  }, [localWorkHistory]);
+  }, [localWorkHistory, section]);
 
   const handleSubmit = useCallback(
     (e) => {
@@ -678,7 +684,7 @@ const WorkHistoryForm = ({ onNextStep }) => {
 
       // Completed step with no edits — advance without a redundant POST.
       if (
-        workHistoryStepComplete
+        sectionComplete
         && baselineRef.current
         && stableSerialize(formattedData) === baselineRef.current
       ) {
@@ -692,9 +698,12 @@ const WorkHistoryForm = ({ onNextStep }) => {
         onSuccess: (data) => {
           if (data.success) {
             baselineRef.current = stableSerialize(formattedData);
-            toast.success('Work history saved successfully!', {
-              position: 'top-right',
-            });
+            toast.success(
+              section === 'references' ? 'References saved successfully!' : 'Work history saved successfully!',
+              {
+                position: 'top-right',
+              }
+            );
             onNextStep?.(); // Move to next step only
           } else {
             const errorMsg =
@@ -723,7 +732,8 @@ const WorkHistoryForm = ({ onNextStep }) => {
       updateWorkHistory,
       onNextStep,
       buildWorkHistoryPayload,
-      workHistoryStepComplete,
+      sectionComplete,
+      section,
     ]
   );
 
@@ -764,8 +774,9 @@ const WorkHistoryForm = ({ onNextStep }) => {
   return (
     <form onSubmit={handleSubmit} noValidate className="flex min-h-full w-full flex-1 flex-col gap-6">
       <Toaster position="top-right" />
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-0">
-        <div className="min-w-0 lg:pr-6">
+      <div className="grid grid-cols-1 items-start gap-6">
+        {section !== 'references' ? (
+        <div className="min-w-0">
           <OnboardingJobExperience
             jobs={sortedJobs}
             formErrors={formErrors}
@@ -777,7 +788,9 @@ const WorkHistoryForm = ({ onNextStep }) => {
             formatDateForInput={formatDateForInput}
           />
         </div>
-        <div className="min-w-0 lg:border-l lg:border-border-default lg:pl-6">
+        ) : null}
+        {section !== 'jobs' ? (
+        <div className="min-w-0">
           <WorkerOnboardingReferences
             references={localWorkHistory.references}
             formErrors={formErrors}
@@ -790,6 +803,7 @@ const WorkHistoryForm = ({ onNextStep }) => {
             maxReferences={2}
           />
         </div>
+        ) : null}
       </div>
 
       <div className="mt-auto flex flex-col-reverse gap-3 border-t border-border-default pt-6 sm:flex-row sm:items-center sm:justify-between">
@@ -813,7 +827,9 @@ const WorkHistoryForm = ({ onNextStep }) => {
           disabled={isPending}
           trailingIcon={isPending ? null : <ArrowRight aria-hidden="true" />}
         >
-          {isPending ? 'Saving work history' : 'Next: Availability'}
+          {isPending
+            ? (section === 'references' ? 'Saving references' : 'Saving work history')
+            : (section === 'references' ? 'Next: Certifications' : 'Next: Availability')}
         </Button>
       </div>
     </form>

@@ -11,6 +11,7 @@ import {
   statusVariant,
 } from '../../../admin/RecordCard';
 import DocumentPreview from '../../../workerForm/Modals/DocumentPreview';
+import { reflowSummaryHtml } from '../../../../lib/documentOcr/mapCvOcrToProfile';
 import EditWorkerProfileComponent from './EditWorkerProfileComponent';
 
 const isImageCv = (cv) => {
@@ -146,7 +147,7 @@ const WorkerProfileComponent = memo(({
   const photo = user.profilePicture || user.profilepicture || profile?.profilePicture;
   const skills = Array.isArray(profile?.skillTags) ? profile.skillTags.filter(Boolean) : [];
   const languages = Array.isArray(profile?.languages) ? profile.languages : [];
-  const biography = sanitizeHTML(profile?.biography);
+  const biography = sanitizeHTML(reflowSummaryHtml(profile?.biography));
   const status = verificationStatus || profile?.verificationStatus?.overall || 'Unverified';
   const completeness = profile?.profileCompleteness?.percentage ?? 0;
   const availability = profile?.availability || {};
@@ -407,7 +408,7 @@ const WorkerProfileComponent = memo(({
         <SectionHeader id="profile-biography-heading" title="Biography" />
         {biography ? (
           <div
-            className="mt-4 max-w-3xl text-body-md text-fg-secondary [&_a]:text-fg-brand [&_li]:mt-1 [&_ol]:mt-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mt-3 [&_p:first-child]:mt-0 [&_strong]:font-medium [&_strong]:text-fg-primary [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:pl-5"
+            className="mt-4 w-full text-body-md text-fg-primary [&_a]:text-fg-brand [&_li]:mt-1 [&_ol]:mt-3 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mb-0 [&_p]:mt-3 [&_p:first-child]:mt-0 [&_strong]:font-medium [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:pl-5"
             dangerouslySetInnerHTML={{ __html: biography }}
           />
         ) : (

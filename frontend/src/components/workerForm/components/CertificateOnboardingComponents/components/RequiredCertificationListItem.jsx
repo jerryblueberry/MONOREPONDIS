@@ -9,6 +9,7 @@ import {
   HeartPulse,
   IdCard,
   Landmark,
+  Pencil,
   Plus,
   Shield,
   ShieldCheck,
@@ -21,6 +22,8 @@ import {
   getUserCertData,
   isWorkingWithChildrenCheck,
 } from '../utils/certificationHelpers';
+
+const sameCertTypeId = (left, right) => String(left || '') === String(right || '');
 
 const CATEGORY_ICONS = {
   Citizenship: IdCard,
@@ -50,7 +53,9 @@ const RequiredCertificationListItem = ({
   const Icon = cert.isVisa ? Globe : (CATEGORY_ICONS[cert.category] || ShieldCheck);
 
   const handleOpen = () => {
-    const idx = selectedCerts.findIndex((item) => item.certificationType === cert._id);
+    const idx = selectedCerts.findIndex((item) =>
+      sameCertTypeId(item.certificationType, cert._id)
+    );
     if (idx >= 0) onEditCertification(idx);
     else onAddCertification(cert._id);
   };
@@ -76,7 +81,14 @@ const RequiredCertificationListItem = ({
         <button
           type="button"
           onClick={handleOpen}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-sm text-left focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+          aria-label={
+            certIsComplete
+              ? `Edit ${cert.name}`
+              : certInList
+                ? `Continue ${cert.name}`
+                : `Add ${cert.name}`
+          }
+          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-sm text-left hover:bg-bg-secondary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
         >
           <span
             className={[
@@ -99,6 +111,12 @@ const RequiredCertificationListItem = ({
               ) : (
                 <Badge size="lg" variant="gray" fill="subtle">Optional</Badge>
               )}
+              {certIsComplete ? (
+                <Badge size="lg" variant="success" fill="subtle" className="gap-1.5">
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  Completed
+                </Badge>
+              ) : null}
             </span>
             {missingFields.length > 0 ? (
               <span className="mt-2 flex flex-wrap items-center gap-2">
@@ -110,6 +128,10 @@ const RequiredCertificationListItem = ({
                   </Badge>
                 ))}
               </span>
+            ) : certIsComplete ? (
+              <span className="mt-1 block text-body-sm text-fg-secondary">
+                Click to review or edit the saved details and documents.
+              </span>
             ) : cert.description ? (
               <span className="mt-1 block text-body-sm text-fg-secondary line-clamp-2">
                 {cert.description}
@@ -120,10 +142,16 @@ const RequiredCertificationListItem = ({
 
         <div className="shrink-0 sm:self-center">
           {certIsComplete ? (
-            <Badge size="lg" variant="success" fill="subtle" className="gap-1.5">
-              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-              Completed
-            </Badge>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              className="w-full cursor-pointer sm:w-auto"
+              leadingIcon={<Pencil aria-hidden="true" />}
+              onClick={handleOpen}
+            >
+              Edit
+            </Button>
           ) : (
             <Button
               type="button"

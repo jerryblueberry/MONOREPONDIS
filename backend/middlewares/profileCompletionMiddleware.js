@@ -10,14 +10,15 @@ const calculateProfileCompletion = (req, res, next) => {
           availability: false,
           certifications: false,
           healthInformation: false,
-          workHistory: false
+          workHistory: false,
+          references: false,
         }
       };
       return next();
     }
   
     // Calculate completion percentage
-    const totalSections = 5; // Total number of sections
+    const totalSections = 6;
     const completedCount = Object.values(workerProfile.profileCompleteness.completedSections)
       .filter(Boolean).length;
     const percentage = Math.round((completedCount / totalSections) * 100);

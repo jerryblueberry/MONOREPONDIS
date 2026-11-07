@@ -17,6 +17,8 @@ import { useAuth } from '../../../hooks/useAuth';
 import { Button as UiButton } from '../../ui/button/button';
 import useOnboardingStore from '../../../stores/useOnboardingStore';
 import DocumentPreview from '../../workerForm/Modals/DocumentPreview';
+import { processCertificationDocument } from '../../../api/documentOcr';
+import { mapCvOcrToProfilePatch } from '../../../lib/documentOcr/mapCvOcrToProfile';
 
 // Helper to extract Cloudinary public_id from a URL
 const extractCloudinaryPublicId = (url) => {
@@ -126,6 +128,27 @@ const OnboardingCV = ({ cvError }) => {
           }).catch(() => {});
         }
         toast.success(existingPublicId ? 'CV updated successfully!' : 'CV uploaded successfully!');
+
+        const ocrResponse = await processCertificationDocument({
+          file_url: cvData.url,
+          external_document_id: finalPublicId,
+          mime_type: fileType,
+          file_type_hint: fileType,
+          certification_type_name: 'CV',
+          expected_document_type: 'cv',
+          force: true,
+        });
+        if (ocrResponse) {
+          const { updateProfile, updateWorkHistory } = useOnboardingStore.getState();
+          const patch = mapCvOcrToProfilePatch(ocrResponse, useOnboardingStore.getState(), {
+            replaceSummaryAndExperience: true,
+          });
+          if (patch.profile) updateProfile(patch.profile);
+          if (patch.jobs) updateWorkHistory({ jobs: patch.jobs });
+          if (patch.filled.length) {
+            toast.success('Updated your summary, skills, languages, and experience from the CV. Review them before you continue.');
+          }
+        }
       } else {
         throw new Error('Upload failed: Invalid response from Cloudinary');
       }

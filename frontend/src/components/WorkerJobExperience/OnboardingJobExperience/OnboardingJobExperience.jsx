@@ -496,6 +496,7 @@ const OnboardingJobExperience = ({
                               />
                             )}
                             <ExpandButton
+                              type="button"
                               aria-label={isExpanded ? "collapse" : "expand"}
                               isExpanded={isExpanded}
                               onClick={(e) => {
@@ -766,13 +767,14 @@ const OnboardingJobExperience = ({
                               onChange={(content) => onUpdateJob(index, 'description', content)}
                               maxLength={500}
                               error={jobErrors.description || ''}
-                              editorClassName="[&_.ql-editor]:min-h-40"
+                              editorClassName="[&_.ql-editor]:min-h-24"
                             />
                           </Grid>
 
                           {!isFirstJob && (
                             <Grid item xs={12}>
                               <SecondaryButton
+                                type="button"
                                 color="error"
                                 startIcon={<DeleteIcon />}
                                 onClick={() => handleRemoveWithConfirmation(index)}

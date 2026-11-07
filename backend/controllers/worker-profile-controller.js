@@ -29,6 +29,7 @@ const emptyProfileStatus = () => ({
     completedSections: {
       basicInfo: false,
       workHistory: false,
+      references: false,
       availability: false,
       certifications: false,
       healthInformation: false,
@@ -82,16 +83,17 @@ const emptyOverview = () => ({
   alerts: [],
 });
 
-const SECTION_STEP = {
-  basicInfo: 1,
-  workHistory: 2,
-  availability: 3,
-  certifications: 4,
-  healthInformation: 5,
-};
+const NEXT_STEP_ORDER = [
+  ['basicInfo', 1],
+  ['workHistory', 1],
+  ['availability', 2],
+  ['references', 3],
+  ['certifications', 4],
+  ['healthInformation', 5],
+];
 
 const nextOnboardingStep = (completedSections = {}) => {
-  for (const [section, step] of Object.entries(SECTION_STEP)) {
+  for (const [section, step] of NEXT_STEP_ORDER) {
     if (!completedSections[section]) return step;
   }
   return null;
@@ -240,6 +242,10 @@ exports.getOverview = asyncHandler(async (req, res) => {
         'workHistory.current',
         'workHistory.startDate',
         'workHistory.endDate',
+        'references',
+        'languages',
+        'CV',
+        'healthInformation',
         'availability',
         'expectedHourlyRate',
         'ratings',
@@ -463,6 +469,7 @@ exports.getOverview = asyncHandler(async (req, res) => {
   const jobs = profile.workHistory || [];
   const currentJob = jobs.find((job) => job.current) || jobs[0] || null;
 
+  await applyFreshCompleteness(profile);
   const completedSections = profile.profileCompleteness?.completedSections || {};
   const percentage = profile.profileCompleteness?.percentage || 0;
   const nextStep = nextOnboardingStep(completedSections);
@@ -867,134 +874,138 @@ exports.updateProfile = asyncHandler(async(req, res) => {
 // Save Work History Step: 2
 exports.saveWorkHistoryStep = asyncHandler(async(req, res) => {
   try {
-    // REMOVED: Verbose "started" logging (httpLogger already captures request start)
     const { workHistory, references } = req.body;
-    
-    req.log?.debug('Onboarding received work history data', { 
-      workHistory: workHistory?.length || 0, 
-      references: references?.length || 0
+    const hasJobs = workHistory !== undefined;
+    const hasReferences = references !== undefined;
+
+    req.log?.debug('Onboarding received work history data', {
+      workHistory: workHistory?.length || 0,
+      references: references?.length || 0,
+      hasJobs,
+      hasReferences,
     });
-    
-    // Enhanced input validation
-    // Always require at least one work experience
-    if (!Array.isArray(workHistory) || workHistory.length === 0) {
+
+    if (!hasJobs && !hasReferences) {
       return res.status(400).json({
         success: false,
-        message: 'At least one work experience is required'
+        message: 'Work history or references are required',
       });
     }
 
-    // Validate that exactly two references are provided
-    if (!Array.isArray(references) || references.length !== 2) {
-      return res.status(400).json({
-        success: false,
-        message: 'Exactly two references are required'
+    let transformedWorkHistory;
+    if (hasJobs) {
+      if (!Array.isArray(workHistory) || workHistory.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'At least one work experience is required',
+        });
+      }
+      transformedWorkHistory = workHistory.map((job, index) => {
+        if (!job.title || !job.title.trim()) {
+          throw new Error(`Job ${index + 1} title is required`);
+        }
+        if (!job.company || !job.company.trim()) {
+          throw new Error(`Job ${index + 1} company is required`);
+        }
+        if (!job.startDate) {
+          throw new Error(`Job ${index + 1} start date is required`);
+        }
+        return {
+          title: job.title.trim(),
+          company: job.company.trim(),
+          location: job.location ? job.location.trim() : '',
+          startDate: new Date(job.startDate),
+          endDate: job.endDate ? new Date(job.endDate) : null,
+          current: job.current || false,
+          description: job.description ? job.description.trim() : '',
+        };
       });
     }
 
-    // Validate each reference
-    for (const [index, ref] of references.entries()) {
-      if (!ref.name || !ref.name.trim()) {
+    let transformedReferences;
+    if (hasReferences) {
+      if (!Array.isArray(references) || references.length !== 2) {
         return res.status(400).json({
           success: false,
-          message: `Reference ${index + 1} name is required`
+          message: 'Exactly two references are required',
         });
       }
-      if (!ref.position || !ref.position.trim()) {
-        return res.status(400).json({
-          success: false,
-          message: `Reference ${index + 1} position is required`
-        });
+      for (const [index, ref] of references.entries()) {
+        if (!ref.name || !ref.name.trim()) {
+          return res.status(400).json({
+            success: false,
+            message: `Reference ${index + 1} name is required`,
+          });
+        }
+        if (!ref.position || !ref.position.trim()) {
+          return res.status(400).json({
+            success: false,
+            message: `Reference ${index + 1} position is required`,
+          });
+        }
+        if (!ref.phone || !ref.phone.trim()) {
+          return res.status(400).json({
+            success: false,
+            message: `Reference ${index + 1} phone is required`,
+          });
+        }
+        if (!ref.email || !ref.email.trim()) {
+          return res.status(400).json({
+            success: false,
+            message: `Reference ${index + 1} email is required`,
+          });
+        }
+        if (!/\S+@\S+\.\S+/.test(ref.email)) {
+          return res.status(400).json({
+            success: false,
+            message: `Reference ${index + 1} email is invalid`,
+          });
+        }
       }
-      if (!ref.phone || !ref.phone.trim()) {
-        return res.status(400).json({
-          success: false,
-          message: `Reference ${index + 1} phone is required`
-        });
-      }
-      if (!ref.email || !ref.email.trim()) {
-        return res.status(400).json({
-          success: false,
-          message: `Reference ${index + 1} email is required`
-        });
-      }
-      if (!/\S+@\S+\.\S+/.test(ref.email)) {
-        return res.status(400).json({
-          success: false,
-          message: `Reference ${index + 1} email is invalid`
-        });
+      transformedReferences = references.map((ref) => ({
+        name: ref.name.trim(),
+        company: ref.company ? ref.company.trim() : '',
+        phone: ref.phone.trim(),
+        email: ref.email.toLowerCase().trim(),
+        position: ref.position.trim(),
+        verified: false,
+      }));
+    }
+
+    const payload = {};
+    if (hasJobs) payload.workHistory = transformedWorkHistory;
+    if (hasReferences) payload.references = transformedReferences;
+
+    const updatedProfile = await saveOnboardingProgress(req.user._id, 2, payload);
+
+    if (hasReferences) {
+      try {
+        const { ReferenceCheckManager } = require('../helpers/worker-reference-helper');
+        await ReferenceCheckManager.syncReferencesFromProfile(updatedProfile, null);
+        req.log?.debug('References auto-synced to WorkerReference collection');
+      } catch (error) {
+        req.log?.warn('Failed to auto-sync references:', error.message);
       }
     }
 
-    // Transform work history data to match schema
-    const transformedWorkHistory = workHistory.map((job, index) => {
-      // Validate required fields
-      if (!job.title || !job.title.trim()) {
-        throw new Error(`Job ${index + 1} title is required`);
-      }
-      if (!job.company || !job.company.trim()) {
-        throw new Error(`Job ${index + 1} company is required`);
-      }
-      if (!job.startDate) {
-        throw new Error(`Job ${index + 1} start date is required`);
-      }
-      return {
-        title: job.title.trim(),
-        company: job.company.trim(),
-        location: job.location ? job.location.trim() : '',
-        startDate: new Date(job.startDate),
-        endDate: job.endDate ? new Date(job.endDate) : null,
-        current: job.current || false,
-        description: job.description ? job.description.trim() : ''
-      };
-    });
-
-    // Transform references
-    const transformedReferences = references.map(ref => ({
-      name: ref.name.trim(),
-      company: ref.company ? ref.company.trim() : '',
-      phone: ref.phone.trim(),
-      email: ref.email.toLowerCase().trim(),
-      position: ref.position.trim(),
-      verified: false
-    }));
-
-    req.log?.debug('Onboarding transformed work history', { 
-      workHistory: transformedWorkHistory.length, 
-      references: transformedReferences.length
-    });
-
-    // Save to database (CV is now handled in step 1)
-    const updatedProfile = await saveOnboardingProgress(req.user._id, 2, {
-      workHistory: transformedWorkHistory,
-      references: transformedReferences
-    });
-
-    // Auto-sync references to WorkerReference collection
-    try {
-      const { ReferenceCheckManager } = require('../helpers/worker-reference-helper');
-      await ReferenceCheckManager.syncReferencesFromProfile(updatedProfile, null); // null = use default questionnaire
-      req.log?.debug('References auto-synced to WorkerReference collection');
-    } catch (error) {
-      // Log but don't fail the request if sync fails (might be no questionnaire yet)
-      req.log?.warn('Failed to auto-sync references:', error.message);
-    }
-
+    const nextStep = nextOnboardingStep(updatedProfile.profileCompleteness?.completedSections || {});
     req.log?.info('Onboarding saveWorkHistoryStep success');
     return res.json({
       success: true,
       data: {
         profileCompletion: updatedProfile.profileCompleteness,
-        step: 2,
-        nextStep:3
+        step: hasReferences && !hasJobs ? 3 : 1,
+        nextStep,
       },
-      message: 'Work history saved successfully'
+      message: hasReferences && !hasJobs
+        ? 'References saved successfully'
+        : 'Work history saved successfully',
     });
   } catch (error) {
     req.log?.error('Onboarding saveWorkHistoryStep failed', { error: error.message });
     return res.status(400).json({
       success: false,
-      message: error.message || 'Failed to save work history'
+      message: error.message || 'Failed to save work history',
     });
   }
 });
@@ -2170,6 +2181,7 @@ exports.resumeOnboarding = asyncHandler(async(req, res) => {
       });
     }
 
+    await applyFreshCompleteness(profile);
     const nextStep = determineNextStep(profile);
 
     return res.json({
@@ -2191,30 +2203,43 @@ exports.resumeOnboarding = asyncHandler(async(req, res) => {
 
 // Helper function to determine current and next steps
 function determineNextStep(profile) {
-  const { completedSections } = profile.profileCompleteness;
-  
-  if (!completedSections.basicInfo) {
-    return { current: 1, next: 2 };
+  const completedSections = profile.profileCompleteness?.completedSections || {};
+
+  for (let index = 0; index < NEXT_STEP_ORDER.length; index += 1) {
+    const [section, step] = NEXT_STEP_ORDER[index];
+    if (!completedSections[section]) {
+      const following = NEXT_STEP_ORDER.slice(index + 1).find(([, next]) => next !== step);
+      return { current: step, next: following ? following[1] : null };
+    }
   }
-  
-  if (!completedSections.workHistory) {
-    return { current: 2, next: 3 };
-  }
-  
-  if (!completedSections.availability) {
-    return { current: 3, next: 4 };
-  }
-  
-  if (!completedSections.certifications) {
-    return { current: 4, next: 5 };
-  }
-  
-  if (!completedSections.healthInformation) {
-    return { current: 5, next: null };
-  }
-  
+
   return { current: 5, next: null };
 }
+
+const applyFreshCompleteness = async (profile) => {
+  if (!profile) return profile;
+  const fresh = WorkerProfile.calculateProfileCompleteness(profile);
+  const stored = profile.profileCompleteness || {};
+  const changed = stored.percentage !== fresh.percentage
+    || JSON.stringify(stored.completedSections || {}) !== JSON.stringify(fresh.completedSections);
+  profile.profileCompleteness = {
+    ...stored,
+    percentage: fresh.percentage,
+    completedSections: fresh.completedSections,
+  };
+  if (changed && profile._id) {
+    await WorkerProfile.updateOne(
+      { _id: profile._id },
+      {
+        $set: {
+          'profileCompleteness.percentage': fresh.percentage,
+          'profileCompleteness.completedSections': fresh.completedSections,
+        },
+      },
+    );
+  }
+  return profile;
+};
 
 
 // Admin verification for other certifications

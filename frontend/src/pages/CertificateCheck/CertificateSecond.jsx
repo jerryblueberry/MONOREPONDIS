@@ -57,6 +57,8 @@ import DocumentPreview from '../../components/workerForm/Modals/DocumentPreview'
 import { toast } from 'react-hot-toast';
 import api from '../../api/axios';
 import { deleteCloudinaryImage } from '../../api/cloudinary';
+import { processCertificationDocument } from '../../api/documentOcr';
+import { mapOcrResponseToFormPatch } from '../../lib/documentOcr/mapOcrToCertFields';
 import { NATIONALITIES } from '../../utils/constants';
 import { stableSerialize } from '../../utils/onboardingDirty';
 import RenderEducationFields from '../../components/WorkerCertificateOnboarding/RenderEducationFields';
@@ -78,7 +80,9 @@ import {
   isDegreeMissing,
   formatFieldLabel,
   isCertFullyComplete,
-  getFieldTooltip
+  getFieldTooltip,
+  computeRequiredCertificationTypes,
+  filterCertsForResidencyChange,
 } from '../../components/workerForm/components/CertificateOnboardingComponents';
 
 const { Title, Text, Paragraph } = Typography;
@@ -218,6 +222,8 @@ const CertificateSecond = ({ initialStep = 0 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('required');
   const [isUploading, setIsUploading] = useState({});
+  const [isOcrExtracting, setIsOcrExtracting] = useState(false);
+  const [ocrHint, setOcrHint] = useState('');
   const [previewDocument, setPreviewDocument] = useState(null);
   const [hasExistingCertifications, setHasExistingCertifications] = useState(false);
   const [certForm] = Form.useForm();
@@ -489,126 +495,7 @@ const CertificateSecond = ({ initialStep = 0 }) => {
 
   // Determine required certifications based on residency status
   useEffect(() => {
-    if (!residencyStatus || !certificationTypes.length) {
-      setRequiredCerts([]);
-      return;
-    }
-
-    const required = [];
-    const requiredCertIds = new Set();
-
-    // Helper to add a specific visa type by name
-    const addSpecificVisaType = (visaName) => {
-      const visaCert = certificationTypes.find(cert => cert.name === visaName && cert.isVisa);
-      if (visaCert && !requiredCertIds.has(visaCert._id)) {
-        required.push(visaCert);
-        requiredCertIds.add(visaCert._id);
-      }
-    };
-
-    // Add education certifications first
-    certificationTypes.forEach(cert => {
-      if (cert.isEducation && !requiredCertIds.has(cert._id)) {
-        required.push(cert);
-        requiredCertIds.add(cert._id);
-      }
-    });
-
-    // Residency-specific certifications
-    switch (residencyStatus) {
-      case 'Citizen':
-        certificationTypes.forEach(cert => {
-          if (cert.isCitizenshipProof && cert.acceptableFor === 'Citizens' && !requiredCertIds.has(cert._id)) {
-            required.push(cert);
-            requiredCertIds.add(cert._id);
-          }
-        });
-        break;
-
-      case 'NZCitizen':
-        certificationTypes.forEach(cert => {
-          if (cert.isCitizenshipProof && cert.acceptableFor === 'NZCitizens' && !requiredCertIds.has(cert._id)) {
-            required.push(cert);
-            requiredCertIds.add(cert._id);
-          }
-        });
-        addSpecificVisaType('Special Category Visa (Subclass 444)');
-        break;
-
-      case 'PermanentResident':
-        certificationTypes.forEach(cert => {
-          if (cert.acceptableFor === 'PermanentResidents' && !requiredCertIds.has(cert._id)) {
-            required.push(cert);
-            requiredCertIds.add(cert._id);
-          }
-        });
-        break;
-
-      case 'StudentVisa':
-        addSpecificVisaType('Student Visa (Subclass 500)');
-        break;
-
-      case 'TemporaryGraduateVisa':
-        addSpecificVisaType('Temporary Graduate Visa (Subclass 485)');
-        break;
-
-      case 'TSS':
-        addSpecificVisaType('Temporary Skill Shortage Visa (Subclass 482)');
-        break;
-
-      case 'BridgingVisa':
-        addSpecificVisaType('Bridging Visa');
-        break;
-
-      case 'OtherTemporaryVisa':
-        // For other visa types, show all visa options that might be applicable
-        certificationTypes.forEach(cert => {
-          if (cert.isVisa &&
-            !['Student Visa (Subclass 500)',
-              'Temporary Graduate Visa (Subclass 485)',
-              'Temporary Skill Shortage Visa (Subclass 482)',
-              'Bridging Visa'].includes(cert.name) &&
-            !requiredCertIds.has(cert._id)) {
-            required.push(cert);
-            requiredCertIds.add(cert._id);
-          }
-        });
-        break;
-    }
-
-
-    // Add appropriate identity documents based on residency status
-    certificationTypes.forEach(cert => {
-      if (cert.category === 'Identity') {
-        const isAcceptable =
-          cert.acceptableFor === 'AllResidents' ||
-          (residencyStatus === 'Citizen' && cert.acceptableFor === 'Citizens') ||
-          (residencyStatus === 'NZCitizen' && cert.acceptableFor === 'NZCitizens') ||
-          (residencyStatus === 'PermanentResident' && cert.acceptableFor === 'PermanentResidents') ||
-          (['StudentVisa', 'TemporaryGraduateVisa', 'TSS', 'BridgingVisa', 'OtherTemporaryVisa'].includes(residencyStatus) &&
-            cert.acceptableFor === 'Foreigners');
-
-        if (isAcceptable && !requiredCertIds.has(cert._id)) {
-          required.push(cert);
-          requiredCertIds.add(cert._id);
-        }
-      }
-    });
-
-    // Add standard certifications required for all applicants regardless of residency
-    certificationTypes.forEach(cert => {
-      if ((cert.category === 'Professional' ||
-        cert.category === 'Training' ||
-        cert.category === 'Background Check' ||
-        cert.category === 'Insurance') &&
-        cert.acceptableFor === 'AllResidents' &&
-        !requiredCertIds.has(cert._id)) {
-        required.push(cert);
-        requiredCertIds.add(cert._id);
-      }
-    });
-
-    console.log('Required certifications:', required); // Add logging
+    const required = computeRequiredCertificationTypes(residencyStatus, certificationTypes);
     setRequiredCerts(required);
   }, [residencyStatus, certificationTypes]);
 
@@ -843,6 +730,9 @@ const CertificateSecond = ({ initialStep = 0 }) => {
     const certType = certificationTypes.find(t => t._id === certTypeId);
     if (!certType) return;
 
+    setIsOcrExtracting(false);
+    setOcrHint('');
+
     if (isWorkingWithChildrenCheckType(certType)) {
       setPendingCertTypeId(certTypeId);
       setIsEditing(false);
@@ -872,14 +762,35 @@ const CertificateSecond = ({ initialStep = 0 }) => {
   }, [certificationTypes, selectedCerts, updateCertifications, certForm]);
 
   const editCertification = useCallback((index) => {
+    const cert = selectedCerts[index];
+    if (!cert) return;
+
     setCurrentCertIndex(index);
     setIsEditing(true);
     setPendingCertTypeId(null);
-    const cert = selectedCerts[index];
+    setIsOcrExtracting(false);
+    setOcrHint('');
+    setShowCustomDegree(false);
+    setCustomDegreeValue('');
+    setShowCustomInsurance(false);
+    setCustomInsuranceValue('');
+
     const formValues = { ...cert };
     if (cert.issuedDate) formValues.issuedDate = dayjs(cert.issuedDate);
     if (cert.expiryDate) formValues.expiryDate = dayjs(cert.expiryDate);
+    if (cert.dateOfCompletion) formValues.dateOfCompletion = dayjs(cert.dateOfCompletion);
+
+    // Normalize insurance/degree so the select UI can show saved OCR/manual values
+    if (Array.isArray(cert.insuranceType)) {
+      formValues.insuranceType = cert.insuranceType[0] || undefined;
+    }
+    if (Array.isArray(cert.degree)) {
+      formValues.degree = cert.degree[0] || undefined;
+    }
+
+    certForm.resetFields();
     certForm.setFieldsValue(formValues);
+    setIsFormValid(true);
     setCertDetailsVisible(true);
   }, [selectedCerts, certForm]);
 
@@ -965,6 +876,8 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       setSelectedCerts(updatedCerts);
       updateCertifications(updatedCerts); // Update Zustand store
     }
+    setIsOcrExtracting(false);
+    setOcrHint('');
     setCertDetailsVisible(false);
     setPendingCertTypeId(null);
     setWwccDraft(null);
@@ -1011,6 +924,98 @@ const CertificateSecond = ({ initialStep = 0 }) => {
   const allowedFileTypes = ['application/pdf', 'image/jpeg', 'image/png'];
   const maxFileSize = 5 * 1024 * 1024; // 5MB
   const maxFiles = 2;
+
+  const resolveCertTypeForUpload = useCallback((certIndex, isWWCCDraft = false) => {
+    if (isWWCCDraft) {
+      const typeId = wwccDraft?.certificationType || pendingCertTypeId;
+      return certificationTypes.find((t) => t._id === typeId) || null;
+    }
+    const typeId = selectedCerts[certIndex]?.certificationType || pendingCertTypeId;
+    return certificationTypes.find((t) => t._id === typeId) || null;
+  }, [certificationTypes, pendingCertTypeId, selectedCerts, wwccDraft]);
+
+  /**
+   * Run OCR and return a field patch. Always pairs with `mergedDocuments` so the
+   * thumbnail and extracted values can be committed together.
+   */
+  const extractOcrFieldPatch = useCallback(async ({
+    uploadedDoc,
+    certType,
+    currentValues = {},
+  }) => {
+    if (!uploadedDoc?.url || !certType) {
+      return { patch: {}, hint: '', filledKeys: [] };
+    }
+
+    const targetFields = Array.isArray(certType.requiredFields)
+      ? [...certType.requiredFields]
+      : [];
+
+    const insuranceOptions = (
+      certType.insuranceTypeOptions?.length
+        ? certType.insuranceTypeOptions
+        : certType.insuranceSetting?.insuranceOptions?.length
+          ? certType.insuranceSetting.insuranceOptions
+          : null
+    );
+
+    try {
+      const ocrResponse = await processCertificationDocument({
+        file_url: uploadedDoc.url,
+        external_document_id: uploadedDoc.publicId || uploadedDoc.uid || null,
+        file_type_hint: uploadedDoc.fileType || uploadedDoc.type || null,
+        mime_type: uploadedDoc.fileType || uploadedDoc.type || null,
+        certification_type_name: certType.name,
+        residency_status: residencyStatus || null,
+        target_fields: targetFields,
+        force: false,
+      });
+
+      if (!ocrResponse) {
+        return {
+          patch: {},
+          filledKeys: [],
+          hint: 'Automatic extraction was unavailable. You can enter the details manually.',
+        };
+      }
+
+      const { patch, filledKeys, status } = mapOcrResponseToFormPatch(ocrResponse, {
+        dateAs: 'dayjs',
+        targetFields,
+        currentValues,
+        insuranceOptions: insuranceOptions || undefined,
+        degreeOptions: certType.educationSetting?.degreeOptions || [],
+      });
+
+      if (patch && Object.prototype.hasOwnProperty.call(patch, 'documents')) {
+        delete patch.documents;
+      }
+
+      const appliedKeys = filledKeys.filter((key) => key !== 'documents');
+      if (appliedKeys.length === 0) {
+        return {
+          patch: {},
+          filledKeys: [],
+          hint: status === 'failed'
+            ? 'We could not read this document automatically. Please enter the details manually.'
+            : 'Document uploaded. No new fields were auto-filled — please enter any missing details.',
+        };
+      }
+
+      return {
+        patch,
+        filledKeys: appliedKeys,
+        hint: 'Document uploaded and fields suggested from your file. Please review before saving.',
+      };
+    } catch (error) {
+      console.warn('OCR extract skipped:', error);
+      return {
+        patch: {},
+        filledKeys: [],
+        hint: 'Document uploaded. Automatic extraction failed — you can enter the details manually.',
+      };
+    }
+  }, [residencyStatus]);
 
   const handleDocumentUpload = async (files, certIndex, isWWCCDraft = false) => {
     try {
@@ -1061,46 +1066,131 @@ const CertificateSecond = ({ initialStep = 0 }) => {
         toast.error('No documents were uploaded successfully');
         return false;
       }
-      // Update state with new documents
+
+      // 1) Commit documents immediately so the thumbnail is visible while OCR runs
+      let mergedDocuments = [];
       if (isWWCCDraft) {
-        setWwccDraft(prev => ({
+        mergedDocuments = [
+          ...(wwccDraft?.documents || []),
+          ...successfulUploads,
+        ].slice(0, maxFiles);
+        setWwccDraft((prev) => ({
           ...prev,
-          documents: [
-            ...(prev?.documents || []),
-            ...successfulUploads
-          ].slice(0, maxFiles)
+          documents: mergedDocuments,
         }));
       } else {
-        const updatedCerts = [...selectedCerts];
-        updatedCerts[certIndex] = {
-          ...updatedCerts[certIndex],
-          documents: [
-            ...(updatedCerts[certIndex].documents || []),
-            ...successfulUploads
-          ].slice(0, maxFiles)
-        };
-        setSelectedCerts(updatedCerts);
-        updateCertifications(updatedCerts);
+        const existingDocs = selectedCerts[certIndex]?.documents || [];
+        mergedDocuments = [
+          ...existingDocs,
+          ...successfulUploads,
+        ].slice(0, maxFiles);
+        setSelectedCerts((prev) => {
+          const updatedCerts = [...prev];
+          updatedCerts[certIndex] = {
+            ...updatedCerts[certIndex],
+            documents: mergedDocuments,
+          };
+          updateCertifications(updatedCerts);
+          return updatedCerts;
+        });
 
-        // Mark uploaded documents as used in tracking
         successfulUploads.forEach(doc => {
           if (doc.publicId) {
             DocumentTrackingService.markDocumentAsUsed(doc.publicId);
           }
         });
       }
-      const uploadMessage = successfulUploads.length === 1 ?
-        `Uploaded ${successfulUploads.length} document` :
-        `Uploaded ${successfulUploads.length} documents`;
-      if (duplicateFiles.length > 0) {
-        toast.success(`${uploadMessage} (${duplicateFiles.length} duplicate(s) skipped)`);
+
+      // Show the thumbnail right away (before OCR returns)
+      certForm.setFieldsValue({ documents: mergedDocuments });
+
+      const certType = resolveCertTypeForUpload(certIndex, isWWCCDraft);
+      let fieldPatch = {};
+      let ocrHintMessage = 'Document uploaded.';
+
+      // 2) Await OCR, then commit fields + documents together
+      if (certType?.documentRequired !== false) {
+        setIsOcrExtracting(true);
+        setOcrHint('Document uploaded. Reading certificate details…');
+        const currentFormValues = certForm.getFieldsValue(true) || {};
+        const latestCertValues = isWWCCDraft
+          ? { ...(wwccDraft || {}), documents: mergedDocuments }
+          : { ...(selectedCerts[certIndex] || {}), documents: mergedDocuments };
+
+        const ocrResult = await extractOcrFieldPatch({
+          uploadedDoc: successfulUploads[0],
+          certType,
+          currentValues: { ...latestCertValues, ...currentFormValues, documents: mergedDocuments },
+        });
+
+        fieldPatch = ocrResult.patch || {};
+        ocrHintMessage = ocrResult.hint || ocrHintMessage;
+
+        // Atomic UI update: thumbnail + extracted fields in one pass
+        certForm.setFieldsValue({
+          ...fieldPatch,
+          documents: mergedDocuments,
+        });
+
+        if (typeof fieldPatch.insuranceType === 'string') {
+          setShowCustomInsurance(false);
+          setCustomInsuranceValue('');
+        }
+        if (typeof fieldPatch.degree === 'string' && fieldPatch.degree.startsWith('Other|')) {
+          setShowCustomDegree(false);
+          setCustomDegreeValue('');
+        }
+
+        if (isWWCCDraft) {
+          setWwccDraft((prev) => ({
+            ...(prev || {}),
+            ...fieldPatch,
+            documents: mergedDocuments,
+          }));
+        } else if (typeof certIndex === 'number' && certIndex >= 0) {
+          setSelectedCerts((prev) => {
+            const updatedCerts = [...prev];
+            updatedCerts[certIndex] = {
+              ...updatedCerts[certIndex],
+              ...fieldPatch,
+              documents: mergedDocuments,
+            };
+            updateCertifications(updatedCerts);
+            return updatedCerts;
+          });
+        }
+
+        setOcrHint(ocrHintMessage);
+        setIsOcrExtracting(false);
+
+        if (Object.keys(fieldPatch).length > 0) {
+          toast.success('Document uploaded and details suggested — please review');
+          certForm.validateFields([...Object.keys(fieldPatch), 'documents']).catch(() => {});
+        } else {
+          toast.success(
+            successfulUploads.length === 1
+              ? 'Uploaded 1 document'
+              : `Uploaded ${successfulUploads.length} documents`
+          );
+          certForm.validateFields(['documents']).catch(() => {});
+        }
       } else {
-        toast.success(uploadMessage);
+        toast.success(
+          successfulUploads.length === 1
+            ? 'Uploaded 1 document'
+            : `Uploaded ${successfulUploads.length} documents`
+        );
       }
-      return true;
+
+      return {
+        documents: mergedDocuments,
+        fields: fieldPatch,
+        ocrHint: ocrHintMessage,
+      };
     } catch (error) {
       console.error('Upload error:', error);
       toast.error('Failed to upload some documents');
+      setIsOcrExtracting(false);
       return false;
     } finally {
       setIsUploading(prev => ({ ...prev, [certIndex]: false }));
@@ -1169,9 +1259,24 @@ const CertificateSecond = ({ initialStep = 0 }) => {
         console.warn(`⚠️ Failed to track document ${data.public_id} in localStorage`);
       }
 
+      const isImage = typeof file.type === 'string' && file.type.startsWith('image/');
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+      let thumbUrl;
+      if (isImage) {
+        thumbUrl = data.secure_url;
+      } else if (isPdf && typeof data.secure_url === 'string' && data.secure_url.includes('/upload/')) {
+        // First-page preview so PDF cards show a real thumbnail, not a blank icon
+        thumbUrl = data.secure_url.replace(
+          '/upload/',
+          '/upload/f_jpg,pg_1,c_fill,w_240,h_240,q_auto/',
+        );
+      }
       return {
         uid: data.public_id, // Use public_id as unique identifier
+        name: file.name,
+        type: file.type,
         url: data.secure_url,
+        thumbUrl,
         publicId: data.public_id,
         fileName: file.name,
         fileType: file.type,
@@ -1470,26 +1575,21 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       return next;
     });
 
-    // Find required certs for the new status
-    const newRequiredCertIds = new Set(
-      certificationTypes
-        .filter(cert => {
-          // Your residency logic here, e.g.:
-          if (newStatus === 'Citizen') return cert.acceptableFor === 'Citizens';
-          if (newStatus === 'NZCitizen') return cert.acceptableFor === 'NZCitizens';
-          // ...other cases
-          return false;
-        })
-        .map(cert => cert._id)
-    );
+    // Only drop residency-specific identity/visa docs that no longer apply.
+    // Shared certs (education, CPR, police check, licence, insurance, etc.)
+    // and their uploaded documents stay intact across residency changes.
+    const nextRequired = computeRequiredCertificationTypes(newStatus, certificationTypes);
+    const filteredCerts = filterCertsForResidencyChange({
+      selectedCerts,
+      certificationTypes,
+      nextRequiredCerts: nextRequired,
+    });
 
-    // Filter out certs not required for the new status
-    const filteredCerts = selectedCerts.filter(cert =>
-      newRequiredCertIds.has(cert.certificationType)
-    );
-
-    setSelectedCerts(filteredCerts);
-    updateCertifications(filteredCerts);
+    if (filteredCerts.length !== selectedCerts.length) {
+      setSelectedCerts(filteredCerts);
+      updateCertifications(filteredCerts);
+      message.info('Updated residency. Shared certificates were kept; residency-specific documents were refreshed.');
+    }
   };
 
   // Returns an array of { certIndex, certTypeName, missingFields: [field, ...] }
@@ -1686,7 +1786,7 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       ? selectedCerts[currentCertIndex]
       : cert;
     const uploadFileList = isWWCC ? (wwccDraft?.documents || []) : (currentCert?.documents || []);
-    const uploadDisabled = isUploading[currentCertIndex] || (isWWCC && isUploading['wwcc']);
+    const uploadDisabled = isUploading[currentCertIndex] || (isWWCC && isUploading['wwcc']) || isOcrExtracting;
     
     return (
       <CertificationFormDrawer
@@ -1702,6 +1802,8 @@ const CertificateSecond = ({ initialStep = 0 }) => {
         setIsFormValid={setIsFormValid}
         uploadFileList={uploadFileList}
         uploadDisabled={uploadDisabled}
+        isOcrExtracting={isOcrExtracting}
+        ocrHint={ocrHint}
         onClose={handleDrawerClose}
         onFinish={updateCertification}
         onDocumentUpload={handleDocumentUpload}
@@ -1735,6 +1837,8 @@ const CertificateSecond = ({ initialStep = 0 }) => {
     handleRemoveDocument,
     handleDocumentPreview,
     isUploading,
+    isOcrExtracting,
+    ocrHint,
     handleDrawerClose,
     pendingCertTypeId,
     setIsFormValid,

@@ -40,6 +40,7 @@ const biographyText = (value) => {
 const PROFILE_STEPS = [
   { key: 'basicInfo', label: 'Profile' },
   { key: 'workHistory', label: 'Work History' },
+  { key: 'references', label: 'References' },
   { key: 'availability', label: 'Availability' },
   { key: 'certifications', label: 'Certifications' },
   { key: 'healthInformation', label: 'Health Info' },

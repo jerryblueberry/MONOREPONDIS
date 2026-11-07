@@ -173,10 +173,11 @@ const initialState = {
     percentage: 0,
     completedSections: {
       basicInfo: false,
+      workHistory: false,
+      references: false,
       availability: false,
       certifications: false,
       healthInformation: false,
-      workHistory: false,
     },
   },
   upcomingHolidays: [], // Add this for holidays
@@ -801,17 +802,13 @@ const useOnboardingStore = create(
 
         const { profile, profileCompletion, currentStep } = data;
         // Determine completed steps based on profileCompletion
+        const sections = profileCompletion?.completedSections || {};
         const completedSteps = [];
-        if (profileCompletion?.completedSections?.basicInfo)
-          completedSteps.push(1);
-        if (profileCompletion?.completedSections?.workHistory)
-          completedSteps.push(2);
-        if (profileCompletion?.completedSections?.availability)
-          completedSteps.push(3);
-        if (profileCompletion?.completedSections?.certifications)
-          completedSteps.push(4);
-        if (profileCompletion?.completedSections?.healthInformation)
-          completedSteps.push(5);
+        if (sections.basicInfo && sections.workHistory) completedSteps.push(1);
+        if (sections.availability) completedSteps.push(2);
+        if (sections.references) completedSteps.push(3);
+        if (sections.certifications) completedSteps.push(4);
+        if (sections.healthInformation) completedSteps.push(5);
         set({
           currentStep: currentStep || 1,
           completedSteps,
@@ -1053,12 +1050,11 @@ const useOnboardingStore = create(
         try {
           set({ isLoading: true, error: null });
           const { jobs, references } = get().workHistory;
+          const payload = {};
+          if (Array.isArray(jobs) && jobs.length > 0) payload.workHistory = jobs;
+          if (Array.isArray(references) && references.length === 2) payload.references = references;
 
-          // CV is now in step 1 (profile), not step 2 (workHistory)
-          const data = await onboardingApi.saveWorkHistoryStep({
-            workHistory: jobs,
-            references: references || [],
-          });
+          const data = await onboardingApi.saveWorkHistoryStep(payload);
 
           if (data.success) {
             get().updateProfileCompleteness(data.data);
@@ -1187,8 +1183,9 @@ export const useOnboardingQuery = () => {
 };
 
 // Custom mutation hooks for form submissions
-export const useProfileMutation = () => {
+export const useProfileMutation = (options = {}) => {
   const queryClient = useQueryClient();
+  const advanceStep = options.advanceStep !== false;
 
   return useMutation({
     mutationFn: (profileData) => {
@@ -1212,7 +1209,7 @@ export const useProfileMutation = () => {
         updateProfileCompleteness(data.data);
         const { refreshWorkerOverview } = await import('../hooks/useOverview');
         await refreshWorkerOverview(queryClient);
-        nextStep();
+        if (advanceStep) nextStep();
       }
     },
   });
@@ -1467,27 +1464,31 @@ export const useHealthInfoMutation = () => {
   });
 };
 
-export const useWorkHistoryMutation = () => {
+export const useWorkHistoryMutation = (options = {}) => {
   const queryClient = useQueryClient();
+  const mode = options.mode || 'both';
 
   return useMutation({
     mutationFn: async (workHistoryData) => {
       try {
         const { workHistory } = useOnboardingStore.getState();
         const dataToUse = workHistoryData || workHistory;
+        const formattedPayload = {};
 
-        // Enhanced validation and formatting
-        // CV is now in step 1 (profile), not step 2 (workHistory)
-        const formattedPayload = {
-          workHistory: dataToUse.jobs || [],
-          references: dataToUse.references || [],
-        };
+        if (mode !== 'references') {
+          const jobs = dataToUse.jobs || dataToUse.workHistory || [];
+          if (!Array.isArray(jobs) || jobs.length === 0) {
+            throw new Error('At least one work experience is required');
+          }
+          formattedPayload.workHistory = jobs;
+        }
 
-        console.log('Sending payload:', formattedPayload); // Debug log
-
-        // Additional validation before sending
-        if (formattedPayload.workHistory.length === 0) {
-          throw new Error('At least one work experience is required');
+        if (mode !== 'jobs') {
+          const references = dataToUse.references || [];
+          if (!Array.isArray(references) || references.length !== 2) {
+            throw new Error('Exactly two references are required');
+          }
+          formattedPayload.references = references;
         }
 
         const response =
