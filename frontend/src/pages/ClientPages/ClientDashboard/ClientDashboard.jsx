@@ -1,692 +1,425 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
-  Box,
-  Card,
-  CardContent,
-  Typography,
-  LinearProgress,
-  Chip,
-  Button,
-  Grid,
-  Paper,
-  Avatar,
-  IconButton,
-  Stepper,
-  Step,
-  StepLabel,
-  Alert,
-  Divider,
-  useTheme,
-  useMediaQuery,
-  Tooltip,
-  Skeleton
-} from '@mui/material'
-import Stack from '@mui/material/Stack'
-import { useNavigate } from 'react-router-dom'
-import ClientSidebar from '../../../components/ClientComponents/ClientSidebar/ClientSidebar'
-import WorkerNavbar from '../../../components/Navbar/WorkerNavbar'
-import { CLIENT_SIDEBAR_WIDTH } from '../../../constants/layout'
-import {
-  CheckCircle,
-  Schedule,
-  CalendarToday,
-  Description,
-  TrendingUp,
-  ChevronRight,
-  Person,
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  Circle,
+  Clock3,
+  FileText,
   Shield,
-  EmojiEvents,
-  Timeline,
-  RadioButtonUnchecked,
-  Pending,
-  Verified,
-  Lock,
-  HourglassEmpty,
-  AttachMoney,
-  Warning
-} from '@mui/icons-material'
-import { useAuth } from '../../../context/AuthContext'
-import { useQuery } from '@tanstack/react-query'
-import { getClientProfile } from '../../../api/clientProfile'
+  UserRound,
+} from 'lucide-react';
+import ClientSidebar from '../../../components/ClientComponents/ClientSidebar/ClientSidebar';
+import WorkerNavbar from '../../../components/Navbar/WorkerNavbar';
+import LoadingSpinner from '../../../components/common/LoadingSpinner';
+import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button/button';
+import { useAuth } from '../../../context/AuthContext';
+import { getClientProfile } from '../../../api/clientProfile';
+
+const statusConfig = {
+  draft: {
+    label: 'Draft',
+    variant: 'gray',
+    message: 'Your profile is saved as a draft. Complete basic information to submit for review.',
+  },
+  submitted: {
+    label: 'Under verification',
+    variant: 'warning',
+    message: 'Your profile has been submitted and is awaiting admin verification.',
+  },
+  verified: {
+    label: 'Verified',
+    variant: 'success',
+    message: 'Your profile has been verified. You can now access matching features.',
+  },
+  active: {
+    label: 'Active',
+    variant: 'success',
+    message: 'Your profile is active and ready for service matching.',
+  },
+};
 
 const ClientDashboard = () => {
-  const theme = useTheme()
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
-  const navigate = useNavigate()
+  const navigate = useNavigate();
+  const { user } = useAuth();
 
-  const { user } = useAuth()
-
-  const [activeStep, setActiveStep] = useState(0)
-  const [topOffset, setTopOffset] = useState(64)
-
-  useEffect(() => {
-    const measureNavbar = () => {
-      const headerEl = document.querySelector('.wrk-dashboard-header')
-      if (headerEl) {
-        setTopOffset(headerEl.getBoundingClientRect().height || 64)
-      }
-    }
-    measureNavbar()
-    window.addEventListener('resize', measureNavbar)
-    return () => window.removeEventListener('resize', measureNavbar)
-  }, [])
-
-  // ONE-STEP ONBOARDING: Only basic info is required
-  const onboardingSteps = ['Basic Information']
-  
-  const { data: profileResp, isLoading, isError, error } = useQuery({
+  const { data: profileResp, isLoading, isError } = useQuery({
     queryKey: ['clientProfile'],
     queryFn: async () => {
-      const res = await getClientProfile()
-      return res.data?.profile || null
+      const res = await getClientProfile();
+      return res.data?.profile || null;
     },
     staleTime: 5 * 60 * 1000,
     refetchInterval: 60 * 1000,
-  })
+  });
 
   const progressPercentage = useMemo(() => {
-    // Cap at 100 and treat basic information as 100% onboarding completion
     if (profileResp?.profileCompleteness?.percentage != null) {
-      return Math.min(100, Math.round(profileResp.profileCompleteness.percentage))
+      return Math.min(100, Math.round(profileResp.profileCompleteness.percentage));
     }
-    // Fallback
-    return 0
-  }, [profileResp])
+    return 0;
+  }, [profileResp]);
 
-  const isProfileComplete = useMemo(() => {
-    return progressPercentage === 100
-  }, [progressPercentage])
+  const isProfileComplete = progressPercentage === 100;
+  const profileStatus = profileResp?.status || 'draft';
+  const isUnderVerification = profileStatus === 'submitted';
+  const isVerified = profileStatus === 'verified' || profileStatus === 'active';
+  const currentStatus = statusConfig[profileStatus] || statusConfig.draft;
+  const basicInfoDone = Boolean(profileResp?.profileCompleteness?.completedSteps?.basicInformation);
 
-  const profileStatus = useMemo(() => {
-    return profileResp?.status || 'draft'
-  }, [profileResp])
-
-  const isUnderVerification = useMemo(() => {
-    return profileStatus === 'submitted'
-  }, [profileStatus])
-
-  const isVerified = useMemo(() => {
-    return profileStatus === 'verified' || profileStatus === 'active'
-  }, [profileStatus])
-
-  useEffect(() => {
-    // ONE-STEP ONBOARDING: Always single step
-    setActiveStep(0)
-  }, [profileResp])
-
-  // Get status configuration
-  const getStatusConfig = (status) => {
-    const configs = {
-      draft: {
-        label: 'Draft',
-        color: 'default',
-        icon: <Description />,
-        message: 'Your profile is saved as draft. Complete all steps to submit for review.',
-        bgColor: 'grey.50',
-        textColor: 'text.secondary',
-        severity: 'info'
-      },
-      submitted: {
-        label: 'Under Verification',
-        color: 'warning',
-        icon: <HourglassEmpty />,
-        message: 'Your profile has been submitted and is awaiting admin verification. We will notify you once verified.',
-        bgColor: 'warning.50',
-        textColor: 'warning.dark',
-        severity: 'warning'
-      },
-      verified: {
-        label: 'Verified',
-        color: 'success',
-        icon: <Verified />,
-        message: 'Your profile has been verified by admin. You can now access all features.',
-        bgColor: 'success.50',
-        textColor: 'success.dark',
-        severity: 'success'
-      },
-      active: {
-        label: 'Active',
-        color: 'success',
-        icon: <CheckCircle />,
-        message: 'Your profile is active and ready for service matching.',
-        bgColor: 'success.50',
-        textColor: 'success.dark',
-        severity: 'success'
-      }
-    }
-    return configs[status] || configs.draft
-  }
-
-  const statusConfig = getStatusConfig(profileStatus)
-
-  // Calculate real-time stats from profile data
   const quickStats = useMemo(() => {
-    const engagement = profileResp?.engagementMetrics || {}
-    const documents = profileResp?.documents || []
-    
-    // Calculate document stats
-    const totalDocuments = documents.length
-    const verifiedDocuments = documents.filter(doc => doc.verified).length
-    const pendingDocuments = documents.filter(doc => !doc.verified).length
-    const expiringSoon = documents.filter(doc => {
-      if (!doc.expiresAt) return false
-      const daysUntilExpiry = Math.ceil((new Date(doc.expiresAt) - new Date()) / (1000 * 60 * 60 * 24))
-      return daysUntilExpiry <= 30 && daysUntilExpiry > 0
-    }).length
-    
-    return [
-      { 
-        icon: <Schedule sx={{ fontSize: 40 }} />, 
-        value: engagement.jobsActive?.toString() || '0', 
-        label: 'Active Jobs', 
-        color: '#3f51b5',
-        tooltip: 'Number of active job postings'
-      },
-      { 
-        icon: <CalendarToday sx={{ fontSize: 40 }} />, 
-        value: engagement.totalLogins?.toString() || '0', 
-        label: 'Total Logins', 
-        color: '#9c27b0',
-        tooltip: 'Total number of times you\'ve logged in'
-      },
-      { 
-        icon: <Description sx={{ fontSize: 40 }} />, 
-        value: `${verifiedDocuments}/${totalDocuments}`, 
-        label: 'Documents', 
-        color: totalDocuments > 0 && pendingDocuments > 0 ? '#ff9800' : '#00bcd4',
-        tooltip: `${verifiedDocuments} verified, ${pendingDocuments} pending${expiringSoon > 0 ? `, ${expiringSoon} expiring soon` : ''}`
-      }
-    ]
-  }, [profileResp])
+    const engagement = profileResp?.engagementMetrics || {};
+    const documents = profileResp?.documents || [];
+    const totalDocuments = documents.length;
+    const verifiedDocuments = documents.filter((doc) => doc.verified).length;
+    const pendingDocuments = documents.filter((doc) => !doc.verified).length;
+    const expiringSoon = documents.filter((doc) => {
+      if (!doc.expiresAt) return false;
+      const daysUntilExpiry = Math.ceil((new Date(doc.expiresAt) - new Date()) / (1000 * 60 * 60 * 24));
+      return daysUntilExpiry <= 30 && daysUntilExpiry > 0;
+    }).length;
 
-  // Generate dynamic action items based on profile data
+    return [
+      {
+        icon: Clock3,
+        value: engagement.jobsActive?.toString() || '0',
+        label: 'Active jobs',
+        detail: 'Open job postings',
+      },
+      {
+        icon: Calendar,
+        value: engagement.totalLogins?.toString() || '0',
+        label: 'Total logins',
+        detail: 'Signed-in sessions',
+      },
+      {
+        icon: FileText,
+        value: `${verifiedDocuments}/${totalDocuments}`,
+        label: 'Documents',
+        detail: pendingDocuments > 0
+          ? `${pendingDocuments} pending${expiringSoon > 0 ? `, ${expiringSoon} expiring soon` : ''}`
+          : expiringSoon > 0
+            ? `${expiringSoon} expiring soon`
+            : 'All clear',
+      },
+    ];
+  }, [profileResp]);
+
   const upcomingTasks = useMemo(() => {
-    const tasks = []
-    const documents = profileResp?.documents || []
-    const preferences = profileResp?.preferences || {}
-    const accountType = profileResp?.accountType || 'individual'
-    
-    // Check for expiring documents
-    documents.forEach(doc => {
-      if (doc.expiresAt) {
-        const daysUntilExpiry = Math.ceil((new Date(doc.expiresAt) - new Date()) / (1000 * 60 * 60 * 24))
-        if (daysUntilExpiry <= 30 && daysUntilExpiry > 0) {
-          tasks.push({
-            title: `Renew ${doc.title || doc.type} Document`,
-            status: daysUntilExpiry <= 7 ? 'urgent' : 'pending',
-            time: daysUntilExpiry === 1 ? 'Due tomorrow' : `Due in ${daysUntilExpiry} days`,
-            type: 'document',
-            documentId: doc._id
-          })
-        }
+    const tasks = [];
+    const documents = profileResp?.documents || [];
+    const preferences = profileResp?.preferences || {};
+    const accountType = profileResp?.accountType || 'individual';
+
+    documents.forEach((doc) => {
+      if (!doc.expiresAt) return;
+      const daysUntilExpiry = Math.ceil((new Date(doc.expiresAt) - new Date()) / (1000 * 60 * 60 * 24));
+      if (daysUntilExpiry <= 30 && daysUntilExpiry > 0) {
+        tasks.push({
+          title: `Renew ${doc.title || doc.type} document`,
+          status: daysUntilExpiry <= 7 ? 'urgent' : 'pending',
+          time: daysUntilExpiry === 1 ? 'Due tomorrow' : `Due in ${daysUntilExpiry} days`,
+        });
       }
-    })
-    
-    // Check for unverified documents
-    const unverifiedDocs = documents.filter(doc => !doc.verified)
+    });
+
+    const unverifiedDocs = documents.filter((doc) => !doc.verified);
     if (unverifiedDocs.length > 0) {
       tasks.push({
-        title: `${unverifiedDocs.length} Document${unverifiedDocs.length > 1 ? 's' : ''} Pending Verification`,
+        title: `${unverifiedDocs.length} document${unverifiedDocs.length > 1 ? 's' : ''} pending verification`,
         status: 'pending',
         time: 'Awaiting admin review',
-        type: 'verification'
-      })
+      });
     }
-    
-    // Preferences are optional; only prompt individuals
+
     if (accountType === 'individual' && (!preferences.supportCategories || preferences.supportCategories.length === 0)) {
       tasks.push({
-        title: 'Complete Care Preferences',
+        title: 'Complete care preferences',
         status: 'pending',
-        time: 'Optional: Helps prefill job postings',
-        type: 'preferences'
-      })
+        time: 'Optional · helps prefill job postings',
+      });
     }
-    
-    // Default tasks if none generated
+
     if (tasks.length === 0) {
       tasks.push({
-        title: 'All tasks completed!',
+        title: 'All tasks completed',
         status: 'completed',
-        time: 'Great job keeping everything up to date',
-        type: 'none'
-      })
+        time: 'Everything looks up to date',
+      });
     }
-    
-    return tasks.slice(0, 5) // Limit to 5 tasks
-  }, [profileResp])
+
+    return tasks.slice(0, 5);
+  }, [profileResp]);
+
+  const pendingCount = upcomingTasks.filter((task) => task.status !== 'completed').length;
+
+  const welcomeCopy = isProfileComplete
+    ? (isVerified
+      ? 'Your profile is verified and ready for service matching.'
+      : 'Your profile is under admin verification.')
+    : 'Finish basic information to complete onboarding.';
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
+    <>
       <WorkerNavbar />
-      {isError && (
-        <Box sx={{ px: { xs: 2, sm: 3, md: 4 }, pt: 1 }}>
-          <Alert severity="error" sx={{ borderRadius: 1 }}>
-            <Typography variant="body2">
-              Failed to load your profile. Please refresh and try again.
-            </Typography>
-          </Alert>
-        </Box>
-      )}
+      <div className="flex h-dvh flex-col overflow-hidden bg-bg-secondary pt-[84px] min-[769px]:pt-[70px]">
+        <ClientSidebar reserveSpace={false} navigate={navigate} />
+        <main className="ml-[72px] flex min-h-0 w-[calc(100%-72px)] flex-1 flex-col overflow-y-auto px-4 pb-10 pt-6 transition-[margin,width] duration-200 ease-out min-[900px]:ml-[var(--client-sidebar-width,280px)] min-[900px]:w-[calc(100%-var(--client-sidebar-width,280px))]">
+          {isLoading ? (
+            <div className="flex flex-1 items-center justify-center py-16">
+              <LoadingSpinner size="lg" showLogo logoSize="md" text="Loading dashboard…" />
+            </div>
+          ) : (
+            <div className="flex w-full flex-col gap-8">
+              {isError ? (
+                <p role="alert" className="rounded-sm border border-border-error bg-bg-error-subtle px-4 py-3 text-body-sm text-fg-error">
+                  Could not load your profile. Refresh and try again.
+                </p>
+              ) : null}
 
-      {/* Layout container with sidebar */}
-      <Box sx={{ display: 'flex', width: '100%' }}>
-        <ClientSidebar topOffset={topOffset} navigate={navigate} />
+              <header className="flex flex-wrap items-start justify-between gap-4">
+                <div className="min-w-0 max-w-2xl">
+                  <h1 className="text-display-xs font-semibold text-fg-primary">
+                    {`Welcome back${user?.firstName ? `, ${user.firstName}` : ''}`}
+                  </h1>
+                  <p className="mt-2 text-body-sm text-fg-secondary">{welcomeCopy}</p>
+                </div>
+                <Badge variant={currentStatus.variant} fill="subtle" size="lg">
+                  {currentStatus.label}
+                </Badge>
+              </header>
 
-        {/* Main content */}
-        <Box sx={{
-          flexGrow: 1,
-          width: { xs: '100%', md: `calc(100% - ${CLIENT_SIDEBAR_WIDTH}px)` },
-          minWidth: 0, // Prevents overflow
-          pt: { xs: 10, md: 8.7 },
-          px: { xs: 2, sm: 3, md: 4, lg: 5, xl: 6 }
-        }}>
-          <Box sx={{ 
-            maxWidth: { xs: '100%', sm: '100%', md: '100%', lg: '1400px', xl: '1600px' }, 
-            mx: 'auto',
-            width: '100%'
-          }}>
-        
-        {/* Welcome Header */}
-        <Paper 
-          elevation={0}
-          sx={{ 
-            p: { xs: 2.5, sm: 3, md: 4 },
-            mb: { xs: 2, sm: 3 },
-            borderRadius: 2,
-            bgcolor: 'background.paper',
-            border: '1px solid #e5e7eb'
-          }}
-        >
-          <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, justifyContent: 'space-between', alignItems: { xs: 'flex-start', sm: 'center' }, gap: 2 }}>
-            <Box>
-              <Typography variant={isMobile ? 'h5' : 'h4'} fontWeight="700" gutterBottom>
-                {`Welcome back${user?.firstName ? `, ${user.firstName}` : ''}!`} 👋
-              </Typography>
-              {isLoading ? (
-                <Skeleton variant="text" width={260} height={24} />
-              ) : (
-                <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}>
-                  {isProfileComplete 
-                    ? isVerified 
-                      ? 'Your profile is verified and ready for service matching'
-                      : 'Your profile is under admin verification'
-                    : "Let's complete your journey to personalized care"
-                  }
-                </Typography>
-              )}
-            </Box>
-            {isLoading ? (
-              <Skeleton variant="rounded" width={150} height={32} />
-            ) : (
-              <Chip 
-                label={statusConfig.label} 
-                color={statusConfig.color}
-                icon={statusConfig.icon}
-                variant={isProfileComplete ? "filled" : "outlined"}
-                sx={{ fontWeight: 600 }}
-              />
-            )}
-          </Box>
-        </Paper>
+              {!isProfileComplete ? (
+                <section
+                  aria-labelledby="client-onboarding-heading"
+                  className="rounded-sm border border-border-default bg-bg-elevated px-4 py-5 sm:px-5"
+                >
+                  <h2 id="client-onboarding-heading" className="text-body-md font-medium text-fg-primary">
+                    Complete your profile setup
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary">
+                    You are almost there. Complete basic information to finish onboarding.
+                  </p>
 
-        {/* Onboarding Progress Card - Show if incomplete */}
-        {!isLoading && !isProfileComplete && (
-          <Card elevation={0} sx={{ mb: { xs: 2, sm: 3 }, borderRadius: 2, border: '1px solid #e5e7eb' }}>
-            <CardContent sx={{ p: { xs: 2.5, sm: 3, md: 4 } }}>
-              <Typography variant={isMobile ? 'h6' : 'h5'} fontWeight="700" gutterBottom>
-                Complete Your Profile Setup
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                {`You're almost there — complete basic information to finish onboarding.`}
-              </Typography>
+                  <div className="mt-5">
+                    <div className="mb-2 flex items-center justify-between gap-3">
+                      <p className="text-body-sm text-fg-secondary">Overall progress</p>
+                      <p className="text-body-sm font-medium tabular-nums text-fg-primary">
+                        {progressPercentage}%
+                      </p>
+                    </div>
+                    <div
+                      className="h-2 overflow-hidden rounded-sm bg-bg-secondary"
+                      role="progressbar"
+                      aria-valuenow={progressPercentage}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Profile completion"
+                    >
+                      <div
+                        className="h-full rounded-sm bg-bg-brand-solid transition-[width] duration-300"
+                        style={{ width: `${progressPercentage}%` }}
+                      />
+                    </div>
+                  </div>
 
-              {/* Progress Bar */}
-              <Box sx={{ mb: 2 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
-                  <Typography variant="body2" fontWeight="600">Overall Progress</Typography>
-                  <Typography variant="body2" fontWeight="600">{Math.round(progressPercentage)}%</Typography>
-                </Box>
-                <LinearProgress 
-                  variant="determinate" 
-                  value={progressPercentage}
-                  sx={{
-                    height: 8,
-                    borderRadius: 1,
-                    bgcolor: 'action.hover',
-                    '& .MuiLinearProgress-bar': {
-                      borderRadius: 1,
-                      bgcolor: progressPercentage === 100 ? 'success.main' : 'primary.main'
-                    }
-                  }}
-                />
-              </Box>
-
-              {/* Stepper - Single step */}
-              <Box sx={{ mt: 2 }}>
-                <Stepper activeStep={0} alternativeLabel>
-                  <Step>
-                    <StepLabel>Basic Information</StepLabel>
-                    </Step>
-                </Stepper>
-              </Box>
-
-              {/* Mobile Stepper - Single step */}
-              <Box sx={{ display: { xs: 'block', sm: 'none' }, mt: 2 }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
-                  {profileResp?.profileCompleteness?.completedSteps?.basicInformation ? (
-                      <CheckCircle sx={{ color: 'success.main', mr: 1.5, fontSize: 24 }} />
+                  <div className="mt-5 flex items-center gap-3 border-t border-border-default pt-5">
+                    {basicInfoDone ? (
+                      <CheckCircle2 className="h-5 w-5 shrink-0 text-fg-brand" aria-hidden="true" />
                     ) : (
-                      <RadioButtonUnchecked sx={{ color: 'text.secondary', mr: 1.5, fontSize: 24 }} />
+                      <Circle className="h-5 w-5 shrink-0 text-fg-tertiary" aria-hidden="true" />
                     )}
-                    <Typography variant="body2">
-                    Basic Information
-                    </Typography>
-                  </Box>
-              </Box>
+                    <div className="min-w-0">
+                      <p className="text-body-md font-medium text-fg-primary">Basic information</p>
+                      <p className="text-body-sm text-fg-secondary">
+                        {basicInfoDone ? 'Completed' : 'Required to continue'}
+                      </p>
+                    </div>
+                  </div>
 
-              <Button 
-                variant="contained"
-                endIcon={<ChevronRight />}
-                fullWidth={isMobile}
-                sx={{ mt: 2, textTransform: 'none' }}
-                onClick={() => {
-                  navigate('/client-onboarding')
-                }}
-              >
-                Continue Setup
-              </Button>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Status Card - Show if profile is complete */}
-        {!isLoading && isProfileComplete && (
-          <Card elevation={0} sx={{ mb: { xs: 2, sm: 3 }, borderRadius: 2, border: '1px solid #e5e7eb' }}>
-            <CardContent sx={{ p: { xs: 2.5, sm: 3, md: 4 } }}>
-              <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, mb: 2 }}>
-                <Box sx={{ 
-                  p: 1.5, 
-                  borderRadius: 2, 
-                  bgcolor: statusConfig.bgColor,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}>
-                  {React.cloneElement(statusConfig.icon, { 
-                    sx: { color: `${statusConfig.color}.main`, fontSize: 32 } 
-                  })}
-                </Box>
-                <Box sx={{ flex: 1 }}>
-                  <Typography variant={isMobile ? 'h6' : 'h5'} fontWeight="700" gutterBottom>
-                    Profile Status: {statusConfig.label}
-                  </Typography>
-                  <Typography variant="body2" color={statusConfig.textColor} sx={{ mb: 2 }}>
-                    {statusConfig.message}
-                  </Typography>
-                  {isUnderVerification && !isVerified && (
-                    <Alert severity={statusConfig.severity} sx={{ mt: 1, borderRadius: 1 }}>
-                      <Typography variant="body2">
-                        Your profile is currently under admin review. This process typically takes 1-3 business days. 
-                        You'll receive a notification once verification is complete.
-                      </Typography>
-                    </Alert>
-                  )}
-                </Box>
-              </Box>
-
-              {/* Progress Summary */}
-              <Box sx={{ mb: 2 }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
-                  <Typography variant="body2" fontWeight="600">Profile Completion</Typography>
-                  <Typography variant="body2" fontWeight="600">{Math.round(progressPercentage)}%</Typography>
-                </Box>
-                <LinearProgress 
-                  variant="determinate" 
-                  value={progressPercentage}
-                  sx={{
-                    height: 8,
-                    borderRadius: 1,
-                    bgcolor: 'action.hover',
-                    '& .MuiLinearProgress-bar': {
-                      borderRadius: 1,
-                      bgcolor: 'success.main'
-                    }
-                  }}
-                />
-              </Box>
-
-              {/* Action Button based on status */}
-              {isUnderVerification && !isVerified && (
-                <Button 
-                  variant="outlined"
-                  fullWidth={isMobile}
-                  sx={{ mt: 2, textTransform: 'none' }}
-                  onClick={() => navigate('/client-onboarding')}
+                  <div className="mt-5">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      trailingIcon={<ArrowRight aria-hidden="true" />}
+                      onClick={() => navigate('/client-onboarding')}
+                    >
+                      Continue setup
+                    </Button>
+                  </div>
+                </section>
+              ) : (
+                <section
+                  aria-labelledby="client-status-heading"
+                  className="rounded-sm border border-border-default bg-bg-elevated px-4 py-5 sm:px-5"
                 >
-                  View Profile
-                </Button>
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 max-w-2xl">
+                      <h2 id="client-status-heading" className="text-body-md font-medium text-fg-primary">
+                        Profile status: {currentStatus.label}
+                      </h2>
+                      <p className="mt-1 text-body-sm text-fg-secondary">{currentStatus.message}</p>
+                    </div>
+                    <Badge variant={currentStatus.variant} fill="subtle" size="lg">
+                      {currentStatus.label}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-5">
+                    <div className="mb-2 flex items-center justify-between gap-3">
+                      <p className="text-body-sm text-fg-secondary">Profile completion</p>
+                      <p className="text-body-sm font-medium tabular-nums text-fg-primary">
+                        {progressPercentage}%
+                      </p>
+                    </div>
+                    <div
+                      className="h-2 overflow-hidden rounded-sm bg-bg-secondary"
+                      role="progressbar"
+                      aria-valuenow={progressPercentage}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Profile completion"
+                    >
+                      <div
+                        className="h-full rounded-sm bg-bg-brand-solid transition-[width] duration-300"
+                        style={{ width: `${progressPercentage}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {isUnderVerification && !isVerified ? (
+                    <p className="mt-4 rounded-sm border border-border-default bg-bg-secondary px-4 py-3 text-body-sm text-fg-secondary">
+                      Admin review usually takes 1–3 business days. You will get a notification when verification is complete.
+                    </p>
+                  ) : null}
+
+                  <div className="mt-5">
+                    <Button
+                      type="button"
+                      variant={isVerified ? 'primary' : 'secondary'}
+                      trailingIcon={isVerified ? <ArrowRight aria-hidden="true" /> : undefined}
+                      onClick={() => navigate('/client-onboarding')}
+                    >
+                      {isVerified ? 'Update profile' : 'View profile'}
+                    </Button>
+                  </div>
+                </section>
               )}
-              {isVerified && (
-                <Button 
-                  variant="contained"
-                  endIcon={<ChevronRight />}
-                  fullWidth={isMobile}
-                  sx={{ mt: 2, textTransform: 'none' }}
-                  onClick={() => navigate('/client-onboarding')}
+
+              <section aria-label="Quick stats" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                {quickStats.map((stat) => {
+                  const Icon = stat.icon;
+                  return (
+                    <div
+                      key={stat.label}
+                      className="rounded-sm border border-border-default bg-bg-elevated px-4 py-4"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="inline-flex h-10 w-10 items-center justify-center rounded-sm bg-bg-secondary text-fg-brand">
+                          <Icon className="h-5 w-5" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-body-md font-medium tabular-nums text-fg-primary">{stat.value}</p>
+                          <p className="text-body-sm text-fg-secondary">{stat.label}</p>
+                        </div>
+                      </div>
+                      <p className="mt-3 text-body-sm text-fg-tertiary">{stat.detail}</p>
+                    </div>
+                  );
+                })}
+              </section>
+
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(16rem,22rem)]">
+                <section
+                  aria-labelledby="client-actions-heading"
+                  className="rounded-sm border border-border-default bg-bg-elevated px-4 py-5 sm:px-5"
                 >
-                  Update Profile
-                </Button>
-              )}
-              
-              {/* Quick Navigation removed per minimal onboarding paradigm */}
-            </CardContent>
-          </Card>
-        )}
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 id="client-actions-heading" className="text-body-md font-medium text-fg-primary">
+                      Action items
+                    </h2>
+                    <Badge variant={pendingCount > 0 ? 'warning' : 'gray'} fill="subtle" size="lg">
+                      {pendingCount} pending
+                    </Badge>
+                  </div>
 
-        {/* Quick Stats Grid */}
-        <Grid container spacing={{ xs: 1.5, sm: 2, md: 3, lg: 3, xl: 4 }} sx={{ mb: { xs: 2, sm: 3 } }}>
-          {quickStats.map((stat, index) => (
-            <Grid item xs={6} sm={6} md={3} lg={3} xl={3} key={index}>
-              <Tooltip title={stat.tooltip || stat.label} arrow>
-                <Card 
-                  elevation={0} 
-                  sx={{ 
-                    height: '100%', 
-                    borderRadius: 2, 
-                    border: '1px solid #e5e7eb',
-                    cursor: 'pointer',
-                    transition: 'all 0.2s ease',
-                    '&:hover': {
-                      transform: 'translateY(-2px)',
-                      boxShadow: 2,
-                      borderColor: stat.color
-                    }
-                  }}
+                  <ul className="mt-4 divide-y divide-border-default">
+                    {upcomingTasks.map((task) => (
+                      <li key={`${task.title}-${task.time}`} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+                        <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-bg-secondary text-fg-secondary">
+                          <FileText className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-body-md font-medium text-fg-primary">{task.title}</p>
+                          <p className="mt-0.5 text-body-sm text-fg-secondary">{task.time}</p>
+                        </div>
+                        {task.status === 'urgent' ? (
+                          <Badge variant="error" fill="subtle" size="lg">Urgent</Badge>
+                        ) : task.status === 'completed' ? (
+                          <Badge variant="success" fill="subtle" size="lg">Done</Badge>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+
+                <section
+                  aria-labelledby="client-quick-heading"
+                  className="rounded-sm border border-border-default bg-bg-elevated px-4 py-5 sm:px-5"
                 >
-                  <CardContent sx={{ p: { xs: 2, sm: 2.5, md: 3 } }}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', mb: 1 }}>
-                      <Box sx={{ color: stat.color, mr: 1 }}>
-                        {stat.icon}
-                      </Box>
-                    </Box>
-                    <Typography variant={isMobile ? 'h5' : 'h4'} fontWeight="700" gutterBottom sx={{ color: stat.color }}>
-                      {stat.value}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary">
-                      {stat.label}
-                    </Typography>
-                  </CardContent>
-                </Card>
-              </Tooltip>
-            </Grid>
-          ))}
-        </Grid>
+                  <h2 id="client-quick-heading" className="text-body-md font-medium text-fg-primary">
+                    Quick actions
+                  </h2>
+                  <div className="mt-4 flex flex-col gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-full justify-start"
+                      leadingIcon={<UserRound aria-hidden="true" />}
+                    >
+                      Find support worker
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-full justify-start"
+                      leadingIcon={<Calendar aria-hidden="true" />}
+                    >
+                      Schedule session
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-full justify-start"
+                      leadingIcon={<FileText aria-hidden="true" />}
+                      onClick={() => navigate('/client/documents')}
+                    >
+                      View documents
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="w-full justify-start"
+                      leadingIcon={<Shield aria-hidden="true" />}
+                      onClick={() => navigate('/client/profile/preferences')}
+                    >
+                      Update preferences
+                    </Button>
+                  </div>
+                  <p className="mt-4 border-t border-border-default pt-4 text-body-sm text-fg-secondary">
+                    Your support coordinator will contact you within 24 hours.
+                  </p>
+                </section>
+              </div>
+            </div>
+          )}
+        </main>
+      </div>
+    </>
+  );
+};
 
-        {/* Care Plan Summary removed in minimal onboarding paradigm */}
-
-        {/* Action Items & Notifications Grid */}
-        <Grid container spacing={{ xs: 2, sm: 2, md: 3, lg: 3, xl: 4 }}>
-          {/* Action Items */}
-          <Grid item xs={12} md={7} lg={7} xl={7}>
-            <Card elevation={0} sx={{ borderRadius: 2, height: '100%', border: '1px solid #e5e7eb' }}>
-              <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
-                  <Typography variant="h6" fontWeight="700">
-                    Action Items
-                  </Typography>
-                  <Chip 
-                    label={`${upcomingTasks.length} pending`}
-                    size="small"
-                    variant="outlined"
-                  />
-                </Box>
-
-                {upcomingTasks.map((task, index) => (
-                  <React.Fragment key={index}>
-                    <Box sx={{ display: 'flex', alignItems: 'center', py: 2 }}>
-                      <Avatar sx={{ mr: 2, width: { xs: 36, sm: 40 }, height: { xs: 36, sm: 40 } }}>
-                        <Description fontSize="small" />
-                      </Avatar>
-                      <Box sx={{ flex: 1 }}>
-                        <Typography variant="body1" fontWeight="600" sx={{ fontSize: { xs: '0.875rem', sm: '1rem' } }}>
-                          {task.title}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ fontSize: { xs: '0.75rem', sm: '0.875rem' } }}>
-                          {task.time}
-                        </Typography>
-                      </Box>
-                      <IconButton size="small">
-                        <ChevronRight />
-                      </IconButton>
-                    </Box>
-                    {index < upcomingTasks.length - 1 && <Divider />}
-                  </React.Fragment>
-                ))}
-              </CardContent>
-            </Card>
-          </Grid>
-
-          {/* Quick Links */}
-          <Grid item xs={12} md={5} lg={5} xl={5}>
-            <Card elevation={0} sx={{ borderRadius: 3, height: '100%' }}>
-              <CardContent sx={{ p: { xs: 2.5, sm: 3 } }}>
-                <Typography variant="h6" fontWeight="700" gutterBottom sx={{ color: '#1a237e', mb: 3 }}>
-                  Quick Actions
-                </Typography>
-
-                <Button
-                  fullWidth
-                  variant="outlined"
-                  startIcon={<Person />}
-                  sx={{ 
-                    mb: 2,
-                    py: 1.5,
-                    borderRadius: 2,
-                    borderColor: '#e0e7ff',
-                    color: '#4f46e5',
-                    textTransform: 'none',
-                    fontWeight: 600,
-                    justifyContent: 'flex-start',
-                    '&:hover': {
-                      borderColor: '#4f46e5',
-                      bgcolor: '#f5f7ff'
-                    }
-                  }}
-                >
-                  Find Support Worker
-                </Button>
-
-                <Button
-                  fullWidth
-                  variant="outlined"
-                  startIcon={<CalendarToday />}
-                  sx={{ 
-                    mb: 2,
-                    py: 1.5,
-                    borderRadius: 2,
-                    borderColor: '#e0e7ff',
-                    color: '#4f46e5',
-                    textTransform: 'none',
-                    fontWeight: 600,
-                    justifyContent: 'flex-start',
-                    '&:hover': {
-                      borderColor: '#4f46e5',
-                      bgcolor: '#f5f7ff'
-                    }
-                  }}
-                >
-                  Schedule Session
-                </Button>
-
-                <Button
-                  fullWidth
-                  variant="outlined"
-                  startIcon={<Description />}
-                  sx={{ 
-                    mb: 2,
-                    py: 1.5,
-                    borderRadius: 2,
-                    borderColor: '#e0e7ff',
-                    color: '#4f46e5',
-                    textTransform: 'none',
-                    fontWeight: 600,
-                    justifyContent: 'flex-start',
-                    '&:hover': {
-                      borderColor: '#4f46e5',
-                      bgcolor: '#f5f7ff'
-                    }
-                  }}
-                  onClick={() => navigate('/client-onboarding')}
-                >
-                  View Documents
-                </Button>
-
-                <Button
-                  fullWidth
-                  variant="outlined"
-                  startIcon={<Shield />}
-                  sx={{ 
-                    py: 1.5,
-                    borderRadius: 2,
-                    borderColor: '#e0e7ff',
-                    color: '#4f46e5',
-                    textTransform: 'none',
-                    fontWeight: 600,
-                    justifyContent: 'flex-start',
-                    '&:hover': {
-                      borderColor: '#4f46e5',
-                      bgcolor: '#f5f7ff'
-                    }
-                  }}
-                  onClick={() => navigate('/client/profile/preferences')}
-                >
-                  Update Preferences
-                </Button>
-
-                <Alert 
-                  severity="info" 
-                  sx={{ 
-                    mt: 3,
-                    borderRadius: 2,
-                    '& .MuiAlert-icon': {
-                      fontSize: { xs: 20, sm: 24 }
-                    }
-                  }}
-                >
-                  <Typography variant="body2" sx={{ fontSize: { xs: '0.75rem', sm: '0.875rem' } }}>
-                    Your support coordinator will contact you within 24 hours
-                  </Typography>
-                </Alert>
-              </CardContent>
-            </Card>
-          </Grid>
-        </Grid>
-          </Box>
-        </Box>
-      </Box>
-    </Box>
-  )
-}
-
-export default ClientDashboard
+export default ClientDashboard;
