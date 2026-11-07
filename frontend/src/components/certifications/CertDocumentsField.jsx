@@ -89,7 +89,7 @@ const CertDocumentsField = ({
             {required ? <span className="text-fg-error" aria-hidden="true"> *</span> : null}
           </p>
           <p className="mt-1 text-body-sm text-fg-secondary">
-            PDF, JPG, or PNG. Max 5MB each, up to {maxFiles}.
+            PDF, JPG, or PNG. Max 5MB each, up to {maxFiles}. After upload, we can suggest values for empty certificate fields — you can still edit everything manually.
           </p>
         </div>
         <p className="text-body-sm tabular-nums text-fg-secondary">

@@ -18,24 +18,64 @@ const PREDEFINED_INSURANCE_TYPES = [
   'CTP (Compulsory Third Party)',
 ];
 
-const parseBackendInsuranceValue = (value) => {
-  let stringValue = value;
-  if (Array.isArray(value) && value.length > 0) {
-    stringValue = value[0];
+const INSURANCE_ALIASES = [
+  { match: /comprehensive/i, value: 'Comprehensive' },
+  { match: /third\s*party\s*property|tppd|third\s*party(?!\s*bodily)/i, value: 'Third Party Property' },
+  { match: /\bctp\b|compulsory\s*third\s*party/i, value: 'CTP (Compulsory Third Party)' },
+];
+
+const resolveInsuranceSelectValue = (raw) => {
+  let stringValue = raw;
+  if (Array.isArray(raw) && raw.length > 0) {
+    stringValue = raw[0];
+  }
+  if (typeof stringValue !== 'string' || !stringValue.trim()) {
+    return { isCustom: false, selectValue: undefined, customText: '', formValue: undefined };
   }
 
-  if (typeof stringValue === 'string' && stringValue.startsWith('Other|')) {
+  const text = stringValue.trim();
+  if (text.startsWith('Other|')) {
     return {
       isCustom: true,
       selectValue: 'Other',
-      customText: stringValue.slice(6),
+      customText: text.slice(6),
+      formValue: text,
     };
   }
 
+  const exact = PREDEFINED_INSURANCE_TYPES.find(
+    (option) => option.toLowerCase() === text.toLowerCase(),
+  );
+  if (exact) {
+    return { isCustom: false, selectValue: exact, customText: '', formValue: exact };
+  }
+
+  for (const alias of INSURANCE_ALIASES) {
+    if (alias.match.test(text)) {
+      return {
+        isCustom: false,
+        selectValue: alias.value,
+        customText: '',
+        formValue: alias.value,
+      };
+    }
+  }
+
+  // OCR / free-text cover types that are not in the preset list
   return {
-    isCustom: false,
-    selectValue: stringValue || undefined,
-    customText: '',
+    isCustom: true,
+    selectValue: 'Other',
+    customText: text,
+    formValue: `Other|${text}`,
+  };
+};
+
+const parseBackendInsuranceValue = (value) => {
+  const resolved = resolveInsuranceSelectValue(value);
+  return {
+    isCustom: resolved.isCustom,
+    selectValue: resolved.selectValue,
+    customText: resolved.customText,
   };
 };
 
@@ -93,11 +133,19 @@ const RenderInsuranceField = ({
   };
 
   const insuranceValue = Form.useWatch('insuranceType', certForm);
+  const resolvedInsurance = resolveInsuranceSelectValue(insuranceValue);
   const {
     isCustom: isCustomInsurance,
     selectValue: selectDisplayValue,
     customText: customInsuranceText,
-  } = parseBackendInsuranceValue(insuranceValue);
+  } = resolvedInsurance;
+
+  // Normalize OCR arrays / raw cover strings into the form shape the select expects
+  React.useEffect(() => {
+    if (!insuranceValue || !resolvedInsurance.formValue) return;
+    if (insuranceValue === resolvedInsurance.formValue) return;
+    certForm.setFieldsValue({ insuranceType: resolvedInsurance.formValue });
+  }, [certForm, insuranceValue, resolvedInsurance.formValue]);
 
   return (
     <>

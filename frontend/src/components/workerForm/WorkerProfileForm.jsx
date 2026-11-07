@@ -1,12 +1,16 @@
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import useOnboardingStore, {
   useProfileMutation,
+  useWorkHistoryMutation,
   useOnboardingQuery,
 } from '../../stores/useOnboardingStore';
 import { shallow } from 'zustand/shallow';
 import { ArrowRight, X } from 'lucide-react';
 import { Button } from '../ui/button/button';
 import { stableSerialize } from '../../utils/onboardingDirty';
+import { DATE_ORDER_MESSAGE, jobDateIssue } from '../WorkerJobExperience/OnboardingJobExperience/jobDate';
+import OnboardingJobExperience from '../WorkerJobExperience/OnboardingJobExperience/OnboardingJobExperience';
+import { reflowJobDescriptionHtml } from '../../lib/documentOcr/mapCvOcrToProfile';
 
 import { ToastContainer, Slide } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -39,6 +43,52 @@ const VALIDATION_RULES = {
   },
 };
 
+const emptyJob = () => ({
+  title: '',
+  company: '',
+  startDate: null,
+  endDate: null,
+  currentlyWorking: false,
+  current: false,
+  description: '',
+});
+
+const isBlankJob = (job) => !String(job?.title || job?.position || '').trim()
+  && !String(job?.company || '').trim();
+
+const normalizeJob = (job) => ({
+  ...job,
+  title: job?.title || job?.position || '',
+  company: job?.company || '',
+  startDate: job?.startDate ? new Date(job.startDate) : null,
+  endDate: job?.endDate ? new Date(job.endDate) : null,
+  currentlyWorking: job?.currentlyWorking ?? job?.current ?? false,
+  description: job?.description || '',
+});
+
+const startOfDay = (value) => {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+};
+
+const jobSignature = (list) => stableSerialize((list || []).map((job) => ({
+  title: String(job.title || job.position || '').trim(),
+  company: String(job.company || '').trim(),
+  current: Boolean(job.currentlyWorking || job.current),
+  start: job.startDate ? new Date(job.startDate).getTime() : null,
+  end: (job.currentlyWorking || job.current || !job.endDate) ? null : new Date(job.endDate).getTime(),
+  description: String(job.description || '').trim(),
+})));
+
+const isEndBeforeStart = (job) => {
+  if (!job || job.currentlyWorking || job.current) return false;
+  const start = startOfDay(job.startDate);
+  const end = startOfDay(job.endDate);
+  return start != null && end != null && end < start;
+};
+
 const WorkerProfileForm = React.memo(() => {
   const [formErrors, setFormErrors] = useState({});
   const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
@@ -54,8 +104,25 @@ const WorkerProfileForm = React.memo(() => {
   const profileStepComplete = useOnboardingStore(
     (state) => state.profileCompleteness?.completedSections?.basicInfo
   );
+  const jobsStepComplete = useOnboardingStore(
+    (state) => state.profileCompleteness?.completedSections?.workHistory
+  );
+  const storedJobs = useOnboardingStore((state) => state.workHistory?.jobs, shallow);
+  const updateWorkHistory = useOnboardingStore((state) => state.updateWorkHistory);
+  const addJob = useOnboardingStore((state) => state.addJob);
+  const removeJob = useOnboardingStore((state) => state.removeJob);
 
-  const { mutate: saveProfile, isPending, error } = useProfileMutation();
+  const [jobs, setJobs] = useState([]);
+  const [expandedJob, setExpandedJob] = useState(0);
+  const [jobErrors, setJobErrors] = useState({});
+  const jobsReadyRef = useRef(false);
+  const jobsBaselineRef = useRef(null);
+
+  const { mutate: saveProfile, isPending: isProfilePending, error } = useProfileMutation({
+    advanceStep: false,
+  });
+  const { mutate: saveJobs, isPending: isJobsPending } = useWorkHistoryMutation({ mode: 'jobs' });
+  const isPending = isProfilePending || isJobsPending;
   const { isLoading: isOnboardingLoading } = useOnboardingQuery();
   const baselineRef = useRef(null);
   const hasHydratedRef = useRef(false);
@@ -241,12 +308,117 @@ const WorkerProfileForm = React.memo(() => {
     }));
   }, [profile.CV]);
 
+  useEffect(() => {
+    const incoming = (storedJobs || []).map((job) => {
+      const normalized = normalizeJob(job);
+      return {
+        ...normalized,
+        description: reflowJobDescriptionHtml(normalized.description || ''),
+      };
+    }).filter((job) => !isBlankJob(job));
+    if (!jobsReadyRef.current) {
+      jobsReadyRef.current = true;
+      const next = incoming.length ? incoming : [emptyJob()];
+      jobsBaselineRef.current = jobSignature(next);
+      setJobs(next);
+      return;
+    }
+    setJobs((prev) => {
+      if (!incoming.length || jobSignature(prev) === jobSignature(incoming)) return prev;
+      return incoming;
+    });
+  }, [storedJobs]);
+
+  const validateJobs = useCallback(() => {
+    const errors = {};
+    let firstJobErrorIndex = null;
+    if (!jobs.length) {
+      errors.jobs = 'At least one job is required';
+      firstJobErrorIndex = 0;
+    }
+    jobs.forEach((job, index) => {
+      if (!job.title || !job.title.trim()) {
+        errors[`job${index}_title`] = 'Job title is required';
+        if (firstJobErrorIndex === null) firstJobErrorIndex = index;
+      }
+      if (!job.company || !job.company.trim()) {
+        errors[`job${index}_company`] = 'Company name is required';
+        if (firstJobErrorIndex === null) firstJobErrorIndex = index;
+      }
+      if (!job.startDate) {
+        errors[`job${index}_startDate`] = 'Start date is required';
+        if (firstJobErrorIndex === null) firstJobErrorIndex = index;
+      } else if (jobDateIssue(job.startDate)) {
+        errors[`job${index}_startDate`] = jobDateIssue(job.startDate);
+        if (firstJobErrorIndex === null) firstJobErrorIndex = index;
+      }
+      const isCurrent = job.currentlyWorking || job.current;
+      if (!isCurrent && !job.endDate) {
+        errors[`job${index}_endDate`] = 'End date is required for past jobs';
+        if (firstJobErrorIndex === null) firstJobErrorIndex = index;
+      } else if (!isCurrent && job.endDate && jobDateIssue(job.endDate)) {
+        errors[`job${index}_endDate`] = jobDateIssue(job.endDate);
+        if (firstJobErrorIndex === null) firstJobErrorIndex = index;
+      }
+      if (!isCurrent && job.startDate && job.endDate && isEndBeforeStart(job)) {
+        errors[`job${index}_endDate`] = DATE_ORDER_MESSAGE;
+        if (firstJobErrorIndex === null) firstJobErrorIndex = index;
+      }
+    });
+    return { errors, firstJobErrorIndex };
+  }, [jobs]);
+
+  const handleUpdateJob = useCallback((index, field, value) => {
+    setJobs((prev) => {
+      const next = [...prev];
+      next[index] = { ...next[index], [field]: value };
+      updateWorkHistory({ jobs: next });
+      return next;
+    });
+    setJobErrors((prev) => {
+      const next = { ...prev };
+      delete next[`job${index}_${field}`];
+      return next;
+    });
+  }, [updateWorkHistory]);
+
+  const handleAddJob = useCallback(() => {
+    const job = emptyJob();
+    addJob(job);
+    setJobs((prev) => [...prev, job]);
+  }, [addJob]);
+
+  const handleRemoveJob = useCallback((index) => {
+    removeJob(index);
+    setJobs((prev) => {
+      const next = prev.filter((_, itemIndex) => itemIndex !== index);
+      return next.length ? next : [emptyJob()];
+    });
+    setExpandedJob(0);
+  }, [removeJob]);
+
+  const formatDateForInput = (dateValue) => {
+    if (!dateValue) return '';
+    if (typeof dateValue === 'string' && dateValue.match(/^\d{4}-\d{2}-\d{2}$/)) return dateValue;
+    const date = new Date(dateValue);
+    if (Number.isNaN(date.getTime())) return '';
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+  };
+
   const handleSubmit = useCallback((e) => {
     e.preventDefault();
     setHasAttemptedSubmit(true);
 
     const errors = validateForm();
-    const errorMessages = Object.values(errors).filter(Boolean);
+    const { errors: nextJobErrors, firstJobErrorIndex } = validateJobs();
+    const errorMessages = [
+      ...Object.values(errors).filter(Boolean),
+      ...Object.values(nextJobErrors).filter(Boolean),
+    ];
+    setJobErrors(nextJobErrors);
+    if (firstJobErrorIndex !== null) setExpandedJob(firstJobErrorIndex);
 
     if (errorMessages.length > 0) {
       setShowErrorSummary(true);
@@ -262,14 +434,45 @@ const WorkerProfileForm = React.memo(() => {
     setShowErrorSummary(false);
 
     const payload = buildProfilePayload(profile);
-    const unchanged = Boolean(
-      baselineRef.current
+    const jobsPayload = jobs.map((job) => ({
+      title: (job.title || '').trim(),
+      company: (job.company || '').trim(),
+      location: job.location ? String(job.location).trim() : '',
+      startDate: job.startDate,
+      endDate: (job.currentlyWorking || job.current) ? null : job.endDate,
+      current: Boolean(job.currentlyWorking || job.current),
+      description: job.description ? String(job.description).trim() : '',
+    }));
+    const profileUnchanged = Boolean(
+      profileStepComplete
+      && baselineRef.current
       && stableSerialize(payload) === baselineRef.current
     );
+    const jobsUnchanged = Boolean(
+      jobsStepComplete
+      && jobsBaselineRef.current
+      && jobSignature(jobsPayload) === jobsBaselineRef.current
+    );
 
-    // Completed step with no edits — advance without a redundant POST.
-    if (profileStepComplete && unchanged) {
-      nextStep();
+    const advance = () => nextStep();
+    const persistJobs = () => {
+      if (jobsUnchanged) {
+        advance();
+        return;
+      }
+      updateWorkHistory({ jobs: jobsPayload });
+      saveJobs({ jobs: jobsPayload }, {
+        onSuccess: (data) => {
+          if (data?.success) {
+            jobsBaselineRef.current = jobSignature(jobsPayload);
+            advance();
+          }
+        },
+      });
+    };
+
+    if (profileUnchanged) {
+      persistJobs();
       return;
     }
 
@@ -283,17 +486,23 @@ const WorkerProfileForm = React.memo(() => {
           if (data?.success) {
             baselineRef.current = stableSerialize(payload);
             hasHydratedRef.current = true;
+            persistJobs();
           }
         },
       }
     );
   }, [
     profile,
+    jobs,
     saveProfile,
+    saveJobs,
     validateForm,
+    validateJobs,
     buildProfilePayload,
     profileStepComplete,
+    jobsStepComplete,
     nextStep,
+    updateWorkHistory,
   ]);
 
   const validationErrors = useMemo(() => {
@@ -392,6 +601,19 @@ const WorkerProfileForm = React.memo(() => {
             minLength={VALIDATION_RULES.biography.minLength}
           />
         </section>
+
+        <section className="pt-8" aria-labelledby="work-experience-heading">
+          <OnboardingJobExperience
+            jobs={jobs}
+            formErrors={jobErrors}
+            expandedJob={expandedJob}
+            onAddJob={handleAddJob}
+            onRemoveJob={handleRemoveJob}
+            onUpdateJob={handleUpdateJob}
+            onToggleExpandJob={(index) => setExpandedJob((current) => (current === index ? null : index))}
+            formatDateForInput={formatDateForInput}
+          />
+        </section>
       </div>
 
       {showErrorSummary && validationErrors.length > 0 ? (
@@ -414,7 +636,7 @@ const WorkerProfileForm = React.memo(() => {
           trailingIcon={isPending ? null : <ArrowRight aria-hidden="true" />}
           aria-describedby="submit-help"
         >
-          {isPending ? 'Saving your profile' : 'Continue to work history'}
+          {isPending ? 'Saving your profile' : 'Continue to availability'}
         </Button>
       </div>
     </form>

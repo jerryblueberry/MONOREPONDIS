@@ -40,17 +40,22 @@ exports.saveOnboardingProgress = async (userId, step, data) => {
       }
       break;
 
-    case 2: // Work History (CV removed - now in step 1)
-      // Always require at least one work experience
-      if (!Array.isArray(data.workHistory) || data.workHistory.length === 0) {
-        throw new Error('At least one work experience is required');
+    case 2: // Jobs and/or references. Omit a key to leave that list unchanged.
+      if (data.workHistory === undefined && data.references === undefined) {
+        throw new Error('Work history or references are required');
       }
-      workerProfile.workHistory = data.workHistory;
-      // Validate that exactly two references are provided
-      if (!data.references || !Array.isArray(data.references) || data.references.length !== 2) {
-        throw new Error('Exactly two references are required');
+      if (data.workHistory !== undefined) {
+        if (!Array.isArray(data.workHistory) || data.workHistory.length === 0) {
+          throw new Error('At least one work experience is required');
+        }
+        workerProfile.workHistory = data.workHistory;
       }
-      workerProfile.references = data.references;
+      if (data.references !== undefined) {
+        if (!Array.isArray(data.references) || data.references.length !== 2) {
+          throw new Error('Exactly two references are required');
+        }
+        workerProfile.references = data.references;
+      }
       break;
 
       
@@ -138,6 +143,7 @@ exports.getOnboardingStatus = async (userId) => {
         completedSections: {
           basicInfo: false,
           workHistory: false,
+          references: false,
           availability: false,
           certifications: false,
           healthInformation: false,

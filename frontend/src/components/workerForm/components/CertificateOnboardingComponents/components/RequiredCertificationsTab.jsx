@@ -79,7 +79,9 @@ const RequiredCertificationsTab = ({
       <ul className="divide-y-0">
         {filteredRequiredCerts.map((cert) => {
           const certIsComplete = isCertFullyComplete(cert, selectedCerts);
-          const certInList = selectedCerts.some((item) => item.certificationType === cert._id);
+          const certInList = selectedCerts.some(
+            (item) => String(item.certificationType || '') === String(cert._id || ''),
+          );
           return (
             <RequiredCertificationListItem
               key={cert._id}

@@ -1,6 +1,23 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { Document, Page, pdfjs } from 'react-pdf';
 import './DocumentPreview.css';
+
+pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+  '../../../../node_modules/react-pdf/node_modules/pdfjs-dist/build/pdf.worker.min.mjs',
+  import.meta.url,
+).toString();
+
+let pdfWorkerReady;
+const ensurePdfWorker = () => {
+  if (!pdfWorkerReady) {
+    pdfWorkerReady = import('../../../../node_modules/react-pdf/node_modules/pdfjs-dist/build/pdf.worker.min.mjs')
+      .then((worker) => {
+        globalThis.pdfjsWorker = worker;
+      });
+  }
+  return pdfWorkerReady;
+};
 
 const useIsDesktop = () => {
   const [isDesktop, setIsDesktop] = useState(() => (
@@ -24,11 +41,12 @@ const DocumentPreview = ({ document, onClose, certificateData }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [rotation, setRotation] = useState(0);
-  const [pageNumber, setPageNumber] = useState(1);
   const [pdfViewerFailed, setPdfViewerFailed] = useState(false);
+  const [pdfSrc, setPdfSrc] = useState('');
+  const [pdfAttempt, setPdfAttempt] = useState(0);
+  const [numPages, setNumPages] = useState(0);
   const modalRef = useRef(null);
   const closeBtnRef = useRef(null);
-  const pdfIframeRef = useRef(null);
   const pdfLoadTimeoutRef = useRef(null);
 
   const isPdf = document?.fileType === 'application/pdf'
@@ -77,25 +95,60 @@ const DocumentPreview = ({ document, onClose, certificateData }) => {
   useEffect(() => {
     setZoomLevel(1);
     setRotation(0);
-    setPageNumber(1);
     setIsLoading(true);
     setPdfViewerFailed(false);
-    
+    setPdfSrc('');
+    setNumPages(0);
+
     if (pdfLoadTimeoutRef.current) {
       clearTimeout(pdfLoadTimeoutRef.current);
     }
   }, [document]);
 
-  // For PDFs and Images, set up timeout to detect loading failures
+  // Fetch the PDF ourselves. The hosted viewer cannot read this file, and a PDF
+  // iframe does not reliably fire a load event, which was being treated as failure.
   useEffect(() => {
-    if ((isPdf || isImage) && isLoading) {
+    if (!isPdf || !document?.url) return undefined;
+
+    const controller = new AbortController();
+    let objectUrl = '';
+    let cancelled = false;
+    setIsLoading(true);
+    setPdfViewerFailed(false);
+
+    Promise.all([
+      fetch(document.url, { signal: controller.signal }).then((response) => {
+        if (!response.ok) throw new Error('Could not load PDF');
+        return response.blob();
+      }),
+      ensurePdfWorker(),
+    ])
+      .then(([blob]) => {
+        if (cancelled) return;
+        const pdfBlob = blob.type === 'application/pdf'
+          ? blob
+          : new Blob([blob], { type: 'application/pdf' });
+        objectUrl = URL.createObjectURL(pdfBlob);
+        setPdfSrc(objectUrl);
+      })
+      .catch((error) => {
+        if (cancelled || error?.name === 'AbortError') return;
+        setPdfSrc('');
+        setPdfViewerFailed(true);
+        setIsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [document?.url, isPdf, pdfAttempt]);
+
+  useEffect(() => {
+    if (isImage && isLoading) {
       pdfLoadTimeoutRef.current = setTimeout(() => {
-        if (isLoading) {
-          if (isPdf) {
-            setPdfViewerFailed(true);
-          }
-          setIsLoading(false);
-        }
+        setIsLoading(false);
       }, 8000);
     }
 
@@ -104,21 +157,13 @@ const DocumentPreview = ({ document, onClose, certificateData }) => {
         clearTimeout(pdfLoadTimeoutRef.current);
       }
     };
-  }, [isPdf, isImage, isLoading]);
+  }, [isImage, isLoading]);
   
   const handleContentLoad = () => {
     if (pdfLoadTimeoutRef.current) {
       clearTimeout(pdfLoadTimeoutRef.current);
     }
     setIsLoading(false);
-  };
-
-  const handlePdfError = () => {
-    setPdfViewerFailed(true);
-    setIsLoading(false);
-    if (pdfLoadTimeoutRef.current) {
-      clearTimeout(pdfLoadTimeoutRef.current);
-    }
   };
 
   const handleImageError = () => {
@@ -130,20 +175,9 @@ const DocumentPreview = ({ document, onClose, certificateData }) => {
   const zoomOut = () => setZoomLevel(prev => Math.max(prev - 0.25, 0.5));
   const resetZoom = () => setZoomLevel(1);
   const rotateClockwise = () => setRotation(prev => (prev + 90) % 360);
-  const changePage = (offset) => setPageNumber(prev => Math.max(1, prev + offset));
 
   const retryPdfLoad = () => {
-    setPdfViewerFailed(false);
-    setIsLoading(true);
-    
-    const iframe = pdfIframeRef.current;
-    if (iframe) {
-      const parent = iframe.parentNode;
-      parent.removeChild(iframe);
-      setTimeout(() => {
-        parent.appendChild(iframe);
-      }, 100);
-    }
+    setPdfAttempt((attempt) => attempt + 1);
   };
 
   const renderFileIcon = () => {
@@ -172,14 +206,6 @@ const DocumentPreview = ({ document, onClose, certificateData }) => {
           <polyline points="13 2 13 9 20 9"></polyline>
         </svg>
       );
-    }
-  };
-
-  const getPdfViewerUrl = () => {
-    try {
-      return `https://mozilla.github.io/pdf.js/web/viewer.html?file=${encodeURIComponent(document.url)}`;
-    } catch (e) {
-      return `https://docs.google.com/viewer?url=${encodeURIComponent(document.url)}&embedded=true`;
     }
   };
 
@@ -411,43 +437,32 @@ const DocumentPreview = ({ document, onClose, certificateData }) => {
               </div>
             ) : isPdf ? (
               <div className="doc-preview__pdf-container">
-                {!pdfViewerFailed ? (
-                  <>
-                    <iframe 
-                      ref={pdfIframeRef}
-                      src={getPdfViewerUrl()}
-                      title={document.fileName}
-                      className="doc-preview__pdf"
-                      onLoad={handleContentLoad}
-                      onError={handlePdfError}
-                      sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
-                    />
-                    <div className="doc-preview__pdf-controls">
-                      <button 
-                        className="doc-preview__page-btn"
-                        onClick={() => changePage(-1)}
-                        disabled={pageNumber <= 1}
-                        aria-label="Previous page"
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <polyline points="15 18 9 12 15 6"></polyline>
-                        </svg>
-                      </button>
-                      <div className="doc-preview__page-control">
-                        Page {pageNumber}
-                      </div>
-                      <button 
-                        className="doc-preview__page-btn"
-                        onClick={() => changePage(1)}
-                        aria-label="Next page"
-                      >
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <polyline points="9 18 15 12 9 6"></polyline>
-                        </svg>
-                      </button>
-                    </div>
-                  </>
-                ) : (
+                {!pdfViewerFailed && pdfSrc ? (
+                  <Document
+                    file={pdfSrc}
+                    className="doc-preview__pdf-stage"
+                    loading={null}
+                    onLoadSuccess={({ numPages: nextPageCount }) => {
+                      setNumPages(nextPageCount);
+                      setIsLoading(false);
+                    }}
+                    onLoadError={() => {
+                      setPdfViewerFailed(true);
+                      setIsLoading(false);
+                    }}
+                  >
+                    {Array.from({ length: numPages }, (_, index) => (
+                      <Page
+                        key={`${pdfSrc}-${index + 1}`}
+                        pageNumber={index + 1}
+                        scale={zoomLevel}
+                        rotate={rotation}
+                        renderTextLayer={false}
+                        renderAnnotationLayer={false}
+                      />
+                    ))}
+                  </Document>
+                ) : pdfViewerFailed ? (
                   <div className="doc-preview__unsupported">
                     <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -482,7 +497,7 @@ const DocumentPreview = ({ document, onClose, certificateData }) => {
                       Download PDF
                     </a>
                   </div>
-                )}
+                ) : null}
               </div>
             ) : (
               <div className="doc-preview__unsupported">

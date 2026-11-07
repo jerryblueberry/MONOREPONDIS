@@ -35,8 +35,8 @@ const PersonalInfoStep = ({
       <header className="min-w-0 w-full text-center">
         <h1 className="text-display-xs font-semibold text-fg-primary">Personal information</h1>
         <p className="mx-auto mt-2 max-w-2xl text-body-sm text-fg-secondary">
-          Choose the residency status that matches your situation. We use it to show only the
-          certifications and documents you need.
+          Choose the residency status that matches your situation. We use it for residency-specific
+          documents only — shared certificates you already added (and their uploads) are kept.
         </p>
       </header>
 

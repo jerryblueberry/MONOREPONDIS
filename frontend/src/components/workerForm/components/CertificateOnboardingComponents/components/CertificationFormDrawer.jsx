@@ -76,6 +76,61 @@ const extractPublicIdFromUrl = (url) => {
   }
 };
 
+const isPdfDocument = (file) => {
+  const mime = file?.type || file?.mimeType || file?.fileType || '';
+  const name = file?.name || file?.fileName || '';
+  const url = file?.url || '';
+  return (
+    mime === 'application/pdf'
+    || /\.pdf($|\?)/i.test(name)
+    || /\.pdf($|\?)/i.test(url)
+  );
+};
+
+const isImageDocument = (file) => {
+  if (!file || isPdfDocument(file)) return false;
+  const mime = file.type || file.mimeType || file.fileType || '';
+  if (typeof mime === 'string' && mime.startsWith('image/')) return true;
+  const name = file.name || file.fileName || file.url || '';
+  return /\.(jpe?g|png|webp|gif)($|\?)/i.test(name);
+};
+
+/** Cloudinary image / first-page PDF preview for upload cards. */
+const buildDocumentThumbUrl = (doc) => {
+  if (!doc) return undefined;
+  if (doc.thumbUrl) return doc.thumbUrl;
+  const url = doc.url;
+  if (!url || typeof url !== 'string') return undefined;
+  if (isImageDocument(doc)) return url;
+  if (isPdfDocument(doc) && url.includes('/upload/')) {
+    return url.replace('/upload/', '/upload/f_jpg,pg_1,c_fill,w_240,h_240,q_auto/');
+  }
+  return undefined;
+};
+
+/** Ensure Ant Upload + itemRender always have preview-ready fields. */
+const normalizeUploadFile = (doc, index = 0) => {
+  if (!doc) return null;
+  const uid = doc.uid || doc.publicId || doc.url || `doc-${index}`;
+  const name = doc.name || doc.fileName || `Document ${index + 1}`;
+  const type = doc.type || doc.fileType || doc.mimeType || '';
+  const url = doc.url || null;
+  const normalized = {
+    ...doc,
+    uid,
+    name,
+    type,
+    url,
+    fileName: doc.fileName || name,
+    fileType: doc.fileType || type,
+    status: doc.status || 'done',
+  };
+  return {
+    ...normalized,
+    thumbUrl: buildDocumentThumbUrl(normalized),
+  };
+};
+
 /**
  * Certification Form Drawer Component
  * Drawer for adding/editing certification details
@@ -92,6 +147,8 @@ const CertificationFormDrawer = ({
   setIsFormValid,
   uploadFileList,
   uploadDisabled,
+  isOcrExtracting = false,
+  ocrHint = '',
   onClose,
   onFinish,
   onDocumentUpload,
@@ -115,6 +172,10 @@ const CertificationFormDrawer = ({
   insuranceSelectRef
 }) => {
   if (!visible || !certType) return null;
+
+  const normalizedFileList = (uploadFileList || [])
+    .map((doc, index) => normalizeUploadFile(doc, index))
+    .filter(Boolean);
 
   const handleFieldsChange = (_, allFields) => {
     const hasErrors = allFields.some(field => field.errors.length > 0);
@@ -153,6 +214,28 @@ const CertificationFormDrawer = ({
           message="Instructions"
           description={certType.instructions}
           type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+        />
+      )}
+
+      <Alert
+        message="Automatic document reading"
+        description="Upload a clear PDF or photo of this certificate and our system can suggest values for the required fields. You can always edit or enter them manually."
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+      />
+
+      {(isOcrExtracting || ocrHint) && (
+        <Alert
+          message={isOcrExtracting ? 'Reading your document…' : 'Document suggestions'}
+          description={
+            isOcrExtracting
+              ? 'Extracting certificate details. Manual entry stays available if anything looks wrong.'
+              : ocrHint
+          }
+          type={isOcrExtracting ? 'info' : 'success'}
           showIcon
           style={{ marginBottom: 16 }}
         />
@@ -293,7 +376,7 @@ const CertificationFormDrawer = ({
             rules={[
               {
                 validator: () => {
-                  if (certType.documentRequired && (!uploadFileList || uploadFileList.length === 0)) {
+                  if (certType.documentRequired && (!normalizedFileList || normalizedFileList.length === 0)) {
                     return Promise.reject('Please upload at least one document');
                   }
                   return Promise.resolve();
@@ -303,7 +386,7 @@ const CertificationFormDrawer = ({
           >
             <Upload
               accept=".pdf,.jpg,.jpeg,.png"
-              fileList={uploadFileList}
+              fileList={normalizedFileList}
               onRemove={async (file) => {
                 try {
                   // Extract publicId from file object (could be uid, publicId, or url)
@@ -381,7 +464,7 @@ const CertificationFormDrawer = ({
                   return Upload.LIST_IGNORE;
                 }
 
-                const currentCount = uploadFileList.length;
+                const currentCount = normalizedFileList.length;
                 if (currentCount + fileList.length > maxFiles) {
                   toast.error(`You can only upload ${maxFiles - currentCount} more document(s)`);
                   return Upload.LIST_IGNORE;
@@ -399,7 +482,7 @@ const CertificationFormDrawer = ({
                 }
 
                 const loadingToast = toast.loading(
-                  `Uploading ${fileList.length} document(s)...`
+                  `Uploading ${fileList.length} document(s) and reading details…`
                 );
 
                 try {
@@ -411,14 +494,30 @@ const CertificationFormDrawer = ({
                   toast.dismiss(loadingToast);
 
                   if (uploadResult) {
-                    // Parent already shows the success toast — avoid a duplicate.
-                    setTimeout(() => {
-                      const newUploadFileList =
-                        isWWCC && wwccDraft
+                    // Parent returns { documents, fields } so thumbnail + OCR values
+                    // land together. Legacy array return is still supported.
+                    const documents = Array.isArray(uploadResult)
+                      ? uploadResult
+                      : (uploadResult.documents
+                        || (isWWCC && wwccDraft
                           ? wwccDraft?.documents || []
-                          : cert?.documents || [];
-                      certForm.setFieldsValue({ documents: newUploadFileList });
-                    }, 100);
+                          : cert?.documents || []));
+                    const fields = (!Array.isArray(uploadResult) && uploadResult.fields)
+                      ? uploadResult.fields
+                      : {};
+
+                    const normalizedDocs = (documents || [])
+                      .map((doc, index) => normalizeUploadFile(doc, index))
+                      .filter(Boolean);
+
+                    certForm.setFieldsValue({
+                      ...fields,
+                      documents: normalizedDocs,
+                    });
+                    certForm.validateFields([
+                      ...Object.keys(fields || {}),
+                      'documents',
+                    ]).catch(() => {});
                   }
                   // Parent already toasts failures / validation errors.
                 } catch (error) {
@@ -457,12 +556,11 @@ const CertificationFormDrawer = ({
                 const name = (!rawName || nameLooksLikeUrl)
                   ? `Document ${listIndex + 1}`
                   : rawName;
-                const mime = file.type || file.mimeType || '';
-                const isPdf =
-                  mime === 'application/pdf' ||
-                  /\.pdf($|\?)/i.test(rawName) ||
-                  /\.pdf($|\?)/i.test(file.url || '');
-                const src = file.thumbUrl || (!isPdf ? file.url : null);
+                const pdf = isPdfDocument(file);
+                const src = buildDocumentThumbUrl(file)
+                  || file.thumbUrl
+                  || (isImageDocument(file) ? file.url : null)
+                  || (!pdf && file.url ? file.url : null);
 
                 return (
                   <div className="group relative h-24 w-24 overflow-hidden rounded-lg border border-border-default bg-bg-secondary">
@@ -471,51 +569,69 @@ const CertificationFormDrawer = ({
                         src={src}
                         alt={name}
                         className="h-full w-full object-cover"
+                        onError={(event) => {
+                          // Fall back to file icon if Cloudinary PDF preview fails
+                          event.currentTarget.style.display = 'none';
+                          const fallback = event.currentTarget.nextElementSibling;
+                          if (fallback) fallback.classList.remove('hidden');
+                        }}
                       />
+                    ) : null}
+                    <div
+                      className={`flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center ${src ? 'hidden' : ''}`}
+                    >
+                      {pdf ? (
+                        <FilePdfOutlined className="text-[22px] text-fg-error" />
+                      ) : (
+                        <FileOutlined className="text-[22px] text-fg-secondary" />
+                      )}
+                      <span className="line-clamp-2 w-full text-body-sm leading-tight text-fg-secondary">
+                        {name}
+                      </span>
+                    </div>
+                    {isOcrExtracting ? (
+                      <div className="absolute inset-0 flex items-center justify-center bg-bg-overlay opacity-80">
+                        <span
+                          className="size-5 animate-spin rounded-full border-2 border-border-default border-t-border-brand"
+                          aria-label="Reading document"
+                        />
+                      </div>
                     ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center">
-                        {isPdf ? (
-                          <FilePdfOutlined className="text-[22px] text-fg-error" />
-                        ) : (
-                          <FileOutlined className="text-[22px] text-fg-secondary" />
-                        )}
-                        <span className="line-clamp-2 w-full text-body-sm leading-tight text-fg-secondary">
-                          {name}
-                        </span>
+                      <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-bg-overlay opacity-0 transition-opacity group-hover:opacity-100">
+                        <Tooltip title="Review document">
+                          <button
+                            type="button"
+                            aria-label="Review document"
+                            onClick={actions.preview}
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-bg-primary text-fg-primary shadow-sm"
+                          >
+                            <EyeOutlined className="text-[14px]" />
+                          </button>
+                        </Tooltip>
+                        <Tooltip title="Remove">
+                          <button
+                            type="button"
+                            aria-label="Remove document"
+                            onClick={actions.remove}
+                            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-bg-error-solid text-fg-on-error shadow-sm"
+                          >
+                            <DeleteOutlined className="text-[14px]" />
+                          </button>
+                        </Tooltip>
                       </div>
                     )}
-                    <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-bg-overlay opacity-0 transition-opacity group-hover:opacity-100">
-                      <Tooltip title="Review document">
-                        <button
-                          type="button"
-                          aria-label="Review document"
-                          onClick={actions.preview}
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-bg-primary text-fg-primary shadow-sm"
-                        >
-                          <EyeOutlined className="text-[14px]" />
-                        </button>
-                      </Tooltip>
-                      <Tooltip title="Remove">
-                        <button
-                          type="button"
-                          aria-label="Remove document"
-                          onClick={actions.remove}
-                          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-bg-error-solid text-fg-on-error shadow-sm"
-                        >
-                          <DeleteOutlined className="text-[14px]" />
-                        </button>
-                      </Tooltip>
-                    </div>
                   </div>
                 );
               }}
               onPreview={(file) => {
-                const doc = uploadFileList.find(d => d.uid === file.uid);
+                const doc = normalizedFileList.find(
+                  (d) => d.uid === file.uid || d.publicId === file.publicId || d.url === file.url
+                );
                 if (doc) onDocumentPreview(doc);
               }}
               disabled={uploadDisabled}
             >
-              {uploadFileList.length >= maxFiles ? null : (
+              {normalizedFileList.length >= maxFiles ? null : (
                 <div className="flex flex-col items-center justify-center text-fg-secondary">
                   <PlusOutlined className="text-[18px]" />
                   <div className="mt-1.5 text-body-sm">Upload</div>
@@ -524,6 +640,9 @@ const CertificationFormDrawer = ({
             </Upload>
             <p className="mt-2 text-body-sm text-fg-tertiary">
               Accepted formats: PDF, JPG, PNG (Max 5MB each, 1-2 documents required)
+            </p>
+            <p className="mt-1 text-body-sm text-fg-secondary">
+              When you upload, your document thumbnail appears here and we fill matching certificate fields from the file at the same time. Review every suggestion before saving.
             </p>
           </Form.Item>
         )}

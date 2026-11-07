@@ -1,4 +1,5 @@
 // vite.config.js
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -21,6 +22,7 @@ export default defineConfig({
   },
   optimizeDeps: {
     force: false,
+    exclude: ['pdfjs-dist'],
     include: [
       '@mui/material',
       '@mui/icons-material',
@@ -52,11 +54,11 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // Prevent accidental backend imports (optional)
-      fs: false,
-      path: false,
-      os: false,
-      crypto: false,
+      // Keep Node builtins out of the browser bundle.
+      fs: fileURLToPath(new URL('./src/shims/empty.js', import.meta.url)),
+      path: fileURLToPath(new URL('./src/shims/empty.js', import.meta.url)),
+      os: fileURLToPath(new URL('./src/shims/empty.js', import.meta.url)),
+      crypto: fileURLToPath(new URL('./src/shims/empty.js', import.meta.url)),
     },
   }
 })

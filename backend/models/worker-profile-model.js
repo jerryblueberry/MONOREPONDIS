@@ -770,6 +770,10 @@ const workerProfileSchema = new mongoose.Schema(
           type: Boolean,
           default: false,
         },
+        references: {
+          type: Boolean,
+          default: false,
+        },
 
         availability: {
           type: Boolean,
@@ -1041,28 +1045,25 @@ function isHealthInformationComplete(healthInfo) {
   return true;
 }
 
-// Helper function to calculate profile completeness
+const COMPLETENESS_SECTION_COUNT = 6;
+
+// Helper function to calculate profile completeness.
+// Six equal sections: profile, work history, references, availability, certifications, health.
 function calculateProfileCompleteness(profile) {
-  let percentage = 0;
   const completedSections = {
     basicInfo: false,
     workHistory: false,
+    references: false,
     availability: false,
     certifications: false,
-    healthInformation: false
-
-
+    healthInformation: false,
   };
 
-  // Check basic info (20%) - includes CV
-  // Handle both new object format and legacy string format for backward compatibility
   const hasCV = profile.CV && (
-    // New format: object with url and publicId
     (typeof profile.CV === 'object' && profile.CV.url && profile.CV.publicId) ||
-    // Legacy format: string URL (backward compatibility)
     (typeof profile.CV === 'string' && profile.CV.trim().length > 0)
   );
-  
+
   if (
     profile.expectedHourlyRate !== null &&
     profile.expectedHourlyRate !== undefined &&
@@ -1071,48 +1072,37 @@ function calculateProfileCompleteness(profile) {
     profile.languages.length > 0 &&
     hasCV
   ) {
-    percentage += 20;
     completedSections.basicInfo = true;
   }
 
-  // Check availability (20%)
   if (
-    // profile.availability &&
-    // ((profile.availability.weeklySchedule &&
-    //   profile.availability.weeklySchedule.some(
-    //     (day) => day.slots && day.slots.length > 0
-    //   )) ||
-    //   (
-        profile.availability.customTimeSlots &&
-        profile.availability.customTimeSlots.length > 0 &&
-        profile.availability.suburb &&
-        profile.availability.kmWillingToTravel 
-      // )
-    // )
+    profile.availability &&
+    profile.availability.customTimeSlots &&
+    profile.availability.customTimeSlots.length > 0 &&
+    profile.availability.suburb &&
+    profile.availability.kmWillingToTravel
   ) {
-    percentage += 20;
     completedSections.availability = true;
   }
 
-  // Check certifications (20%)
   if (profile.certifications && profile.certifications.length > 0) {
-    percentage += 20;
     completedSections.certifications = true;
   }
 
-
-  // Check health information (20%)
   if (isHealthInformationComplete(profile.healthInformation)) {
-    percentage += 20;
     completedSections.healthInformation = true;
   }
 
-  // Check work history (20%)
-  // Now always require at least one work history entry
   if (profile.workHistory && profile.workHistory.length > 0) {
-    percentage += 20;
     completedSections.workHistory = true;
   }
+
+  if (profile.references && profile.references.length === 2) {
+    completedSections.references = true;
+  }
+
+  const completedCount = Object.values(completedSections).filter(Boolean).length;
+  const percentage = Math.round((completedCount / COMPLETENESS_SECTION_COUNT) * 100);
 
   return { percentage, completedSections };
 }
@@ -1556,6 +1546,14 @@ workerProfileSchema.statics.getCompletionStats = function () {
       },
     },
   ]);
+};
+
+workerProfileSchema.statics.calculateProfileCompleteness = function calculate(profile) {
+  return calculateProfileCompleteness(profile);
+};
+
+workerProfileSchema.statics.generateSearchText = function searchText(profile) {
+  return generateSearchText(profile);
 };
 
 module.exports = mongoose.model('WorkerProfile', workerProfileSchema);

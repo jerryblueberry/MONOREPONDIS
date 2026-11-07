@@ -7,10 +7,8 @@ import { cn } from '../../../lib/cn';
 const FIELD_STYLE_ID = 'rich-text-field-styles';
 
 function ensureFieldStyles() {
-  if (typeof document === 'undefined' || document.getElementById(FIELD_STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = FIELD_STYLE_ID;
-  style.textContent = `
+  if (typeof document === 'undefined') return;
+  const css = `
     .rich-text-field { width: 100%; overflow: hidden; }
     .rich-text-field .quill,
     .rich-text-field .ql-toolbar,
@@ -27,7 +25,26 @@ function ensureFieldStyles() {
       background: transparent;
     }
     .rich-text-field .ql-editor {
-      min-height: 10rem;
+      min-height: 0;
+      line-height: 1.5;
+    }
+    .rich-text-field .ql-editor p {
+      margin: 0 0 0.65em;
+    }
+    .rich-text-field .ql-editor p:last-child {
+      margin-bottom: 0;
+    }
+    .rich-text-field .ql-editor ul,
+    .rich-text-field .ql-editor ol {
+      margin: 0;
+      padding-left: 0;
+    }
+    .rich-text-field .ql-editor li {
+      margin: 0 0 0.35em;
+      line-height: 1.5;
+    }
+    .rich-text-field .ql-editor li:last-child {
+      margin-bottom: 0;
     }
     .rich-text-field .ql-snow .ql-stroke {
       stroke: var(--color-fg-secondary);
@@ -47,7 +64,13 @@ function ensureFieldStyles() {
       fill: var(--color-fg-brand);
     }
   `;
-  document.head.appendChild(style);
+  let style = document.getElementById(FIELD_STYLE_ID);
+  if (!style) {
+    style = document.createElement('style');
+    style.id = FIELD_STYLE_ID;
+    document.head.appendChild(style);
+  }
+  if (style.textContent !== css) style.textContent = css;
 }
 
 const FORMATS = [

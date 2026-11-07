@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import WorkerProfileForm from '../../components/workerForm/WorkerProfileForm';
 import AvailabilityForm from '../../components/workerForm/AvailabilityForm';
-import CertificationsForm from '../../components/workerForm/CertificationsForm';
 import WorkHistoryForm from '../../components/workerForm/WorkHistoryForm';
 import ProgressBar from '../../components/ui/ProgressBar';
 import useOnboardingStore, {
@@ -110,15 +109,15 @@ const Onboarding = () => {
     const steps = [];
     let nextStep = 1;
 
-    if (profileCompleteness.completedSections.basicInfo) {
+    if (profileCompleteness.completedSections.basicInfo && profileCompleteness.completedSections.workHistory) {
       steps.push(1);
       nextStep = 2;
     }
-    if (profileCompleteness.completedSections.workHistory) {
+    if (profileCompleteness.completedSections.availability) {
       steps.push(2);
       nextStep = 3;
     }
-    if (profileCompleteness.completedSections.availability) {
+    if (profileCompleteness.completedSections.references) {
       steps.push(3);
       nextStep = 4;
     }
@@ -128,7 +127,7 @@ const Onboarding = () => {
     }
     if (profileCompleteness.completedSections.healthInformation) {
       steps.push(5);
-      nextStep = 6; // Profile is complete
+      nextStep = 6;
     }
 
     return { completedSteps: steps, nextAvailableStep: nextStep };
@@ -220,15 +219,15 @@ const Onboarding = () => {
   const stepMeta = useMemo(() => ({
     1: {
       title: 'Create your professional profile',
-      description: 'Share your skills, experience, and expected rate to help clients understand what you offer.',
+      description: 'Upload your CV, then review the skills, summary, and work experience filled in for you.',
     },
     2: {
-      title: 'Add your work history',
-      description: 'List your roles and professional references so employers can verify your experience.',
-    },
-    3: {
       title: 'Set your availability',
       description: 'Choose your working hours, location, and travel radius so the right shifts find you.',
+    },
+    3: {
+      title: 'Add your references',
+      description: 'Provide two professional references so employers can verify your experience.',
     },
     4: {
       title: 'Add your certifications',
@@ -244,8 +243,8 @@ const Onboarding = () => {
   const stepComponents = useMemo(
     () => ({
       1: <WorkerProfileForm />,
-      2: <WorkHistoryForm onNextStep={() => setStep(3)} />,
-      3: <AvailabilityForm />,
+      2: <AvailabilityForm />,
+      3: <WorkHistoryForm section="references" onNextStep={() => setStep(4)} />,
       4: (
         <CertificateSecond
           initialStep={
@@ -327,8 +326,8 @@ const Onboarding = () => {
               description={activeMeta.description}
               steps={[
                 { label: 'Profile', completed: completedSteps.includes(1) },
-                { label: 'Work History', completed: completedSteps.includes(2) },
-                { label: 'Availability', completed: completedSteps.includes(3) },
+                { label: 'Availability', completed: completedSteps.includes(2) },
+                { label: 'References', completed: completedSteps.includes(3) },
                 { label: 'Certifications', completed: completedSteps.includes(4) },
                 { label: 'Health Info', completed: completedSteps.includes(5) },
               ]}

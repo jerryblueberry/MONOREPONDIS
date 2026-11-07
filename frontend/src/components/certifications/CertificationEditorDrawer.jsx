@@ -17,6 +17,11 @@ import {
 import DocumentPreview from '../workerForm/Modals/DocumentPreview';
 import { fetchCertificationByType, updateCertificationByType, deleteCertificationDocument } from '../../api/axios';
 import { deleteCloudinaryImage } from '../../api/cloudinary';
+import { processCertificationDocument } from '../../api/documentOcr';
+import {
+  mapOcrResponseToFormPatch,
+  normalizeInsuranceTypeForForm,
+} from '../../lib/documentOcr/mapOcrToCertFields';
 import CertDocumentsField from './CertDocumentsField';
 import {
   AU_STATES,
@@ -88,6 +93,8 @@ export default function CertificationEditorDrawer({
   const [customDegreeDraft, setCustomDegreeDraft] = useState('');
   const [showCustomInsurance, setShowCustomInsurance] = useState(false);
   const [customInsuranceDraft, setCustomInsuranceDraft] = useState('');
+  const [isOcrExtracting, setIsOcrExtracting] = useState(false);
+  const [ocrHint, setOcrHint] = useState('');
 
   const { data: certData, isLoading: certLoading, error: certQueryError } = useQuery({
     queryKey: ['certificationByType', typeId],
@@ -113,6 +120,8 @@ export default function CertificationEditorDrawer({
       setCustomDegreeDraft('');
       setShowCustomInsurance(false);
       setCustomInsuranceDraft('');
+      setIsOcrExtracting(false);
+      setOcrHint('');
       return;
     }
     if (!certData) return;
@@ -196,6 +205,113 @@ export default function CertificationEditorDrawer({
     setForm((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => (prev[key] ? { ...prev, [key]: '' } : prev));
   }, []);
+
+  const applyOcrSuggestions = useCallback(async (uploadedDocs, previousDocs) => {
+    const previousIds = new Set(
+      (previousDocs || []).map((doc) => doc.publicId || doc.uid || doc.url).filter(Boolean),
+    );
+    const newest = (uploadedDocs || []).find((doc) => {
+      const id = doc.publicId || doc.uid || doc.url;
+      return id && !previousIds.has(id) && doc.url;
+    }) || (uploadedDocs || []).find((doc) => doc.url);
+
+    if (!newest?.url || !cert?.certificationType) return;
+
+    const certType = cert.certificationType;
+    const targetFields = Array.isArray(certType.requiredFields) ? [...certType.requiredFields] : [];
+    setIsOcrExtracting(true);
+    setOcrHint('');
+
+    try {
+      const ocrResponse = await processCertificationDocument({
+        file_url: newest.url,
+        external_document_id: newest.publicId || newest.uid || null,
+        file_type_hint: newest.fileType || null,
+        mime_type: newest.fileType || null,
+        certification_type_name: certType.name,
+        target_fields: targetFields,
+        force: false,
+      });
+
+      if (!ocrResponse) {
+        setOcrHint('Automatic extraction was unavailable. You can enter the details manually.');
+        return;
+      }
+
+      const currentValues = {
+        ...form,
+        documents: uploadedDocs,
+      };
+      const insuranceOptions = certType.insuranceSetting?.insuranceOptions
+        || certType.insuranceTypeOptions
+        || ['Public Liability', 'Professional Indemnity', 'Other'];
+      const { patch, filledKeys, status } = mapOcrResponseToFormPatch(ocrResponse, {
+        dateAs: 'date',
+        targetFields,
+        currentValues,
+        insuranceOptions: insuranceOptions.filter((option) => option !== 'Other'),
+        degreeOptions: certType.educationSetting?.degreeOptions || [],
+      });
+
+      if (filledKeys.length === 0) {
+        setOcrHint(
+          status === 'failed'
+            ? 'We could not read this document automatically. Please enter the details manually.'
+            : 'No new fields were auto-filled. Please check the document and enter any missing details.',
+        );
+        return;
+      }
+
+      const nextPatch = { ...patch };
+      if (typeof nextPatch.degree === 'string') {
+        if (nextPatch.degree.startsWith('Other|')) {
+          nextPatch.degreeSelect = 'Other';
+          setCustomDegreeDraft(nextPatch.degree.slice(6));
+          setShowCustomDegree(false);
+        } else {
+          nextPatch.degreeSelect = nextPatch.degree;
+        }
+      }
+      if (nextPatch.insuranceType != null) {
+        const normalizedInsurance = normalizeInsuranceTypeForForm(
+          nextPatch.insuranceType,
+          insuranceOptions.filter((option) => option !== 'Other'),
+        );
+        if (normalizedInsurance) {
+          // Dashboard stores plain custom text (not Other|…) for non-preset values
+          nextPatch.insuranceType = normalizedInsurance.startsWith('Other|')
+            ? normalizedInsurance.slice(6)
+            : normalizedInsurance;
+          if (normalizedInsurance.startsWith('Other|')) {
+            setCustomInsuranceDraft(normalizedInsurance.slice(6));
+            setShowCustomInsurance(false);
+          }
+        }
+      }
+
+      setForm((prev) => ({
+        ...prev,
+        ...nextPatch,
+        // Keep the uploaded files even if OCR somehow returns a documents key
+        documents: prev.documents || [],
+      }));
+      setOcrHint(
+        'We filled some fields from your document. Please review them — you can still edit anything manually.',
+      );
+      setErrors((prevErrors) => {
+        const cleared = { ...prevErrors };
+        Object.keys(nextPatch).forEach((key) => {
+          if (cleared[key]) cleared[key] = '';
+        });
+        return cleared;
+      });
+    } catch (error) {
+      console.warn('Dashboard OCR skipped:', error);
+      setOcrHint('Automatic extraction failed. You can enter the details manually.');
+    } finally {
+      setIsOcrExtracting(false);
+    }
+  }, [cert, form]);
 
   const validate = useCallback(() => {
     const next = {};
@@ -584,15 +700,35 @@ export default function CertificationEditorDrawer({
             })}
 
             {documentRequired ? (
-              <CertDocumentsField
-                documents={form.documents || []}
-                required
-                disabled={saving || deletingIds.size > 0}
-                error={errors.documents}
-                onChange={(next) => setField('documents', next)}
-                onPreview={setPreviewDoc}
-                onRemove={removeDocument}
-              />
+              <div className="flex flex-col gap-2">
+                {isOcrExtracting || ocrHint ? (
+                  <p
+                    className={`text-body-sm ${isOcrExtracting ? 'text-fg-brand' : 'text-fg-secondary'}`}
+                    role="status"
+                  >
+                    {isOcrExtracting ? 'Reading your document…' : ocrHint}
+                  </p>
+                ) : (
+                  <p className="text-body-sm text-fg-secondary">
+                    Upload a clear copy and we can suggest values for empty fields. Manual entry always works.
+                  </p>
+                )}
+                <CertDocumentsField
+                  documents={form.documents || []}
+                  required
+                  disabled={saving || deletingIds.size > 0 || isOcrExtracting}
+                  error={errors.documents}
+                  onChange={(next) => {
+                    const previous = form.documents || [];
+                    setField('documents', next);
+                    if ((next?.length || 0) > previous.length) {
+                      applyOcrSuggestions(next, previous);
+                    }
+                  }}
+                  onPreview={setPreviewDoc}
+                  onRemove={removeDocument}
+                />
+              </div>
             ) : null}
           </div>
         )}

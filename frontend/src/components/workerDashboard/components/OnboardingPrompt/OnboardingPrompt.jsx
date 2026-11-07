@@ -8,40 +8,40 @@ import useOnboardingStore from '../../../../stores/useOnboardingStore';
 const STEPS_CONFIG = [
   {
     id: 1,
-    key: 'basicInfo',
-    title: 'Professional Profile',
-    desc: 'Biography, skills, languages and CV',
-    reason: 'Clients read this first. A clear biography, your skills, and your CV are what make a match possible.',
+    keys: ['basicInfo', 'workHistory'],
+    title: 'Profile and experience',
+    desc: 'CV, skills, languages, and work experience',
+    reason: 'Your CV, skills, and work experience are what clients read first.',
     icon: User,
   },
   {
     id: 2,
-    key: 'workHistory',
-    title: 'Work Experience',
-    desc: 'Employment history and references',
-    reason: 'Employment history and references show the care you have already given.',
-    icon: Briefcase,
-  },
-  {
-    id: 3,
-    key: 'availability',
-    title: 'Availability and Location',
+    keys: ['availability'],
+    title: 'Availability and location',
     desc: 'Working hours and travel preferences',
     reason: 'Your hours and how far you can travel decide which shifts can be offered to you.',
     icon: Calendar,
   },
   {
+    id: 3,
+    keys: ['references'],
+    title: 'References',
+    desc: 'Two professional references',
+    reason: 'Two references let employers confirm the care you have already given.',
+    icon: Briefcase,
+  },
+  {
     id: 4,
-    key: 'certifications',
-    title: 'Certifications and Qualifications',
+    keys: ['certifications'],
+    title: 'Certifications and qualifications',
     desc: 'Credentials and documents',
     reason: 'Credentials and documents are checked before a client is introduced.',
     icon: GraduationCap,
   },
   {
     id: 5,
-    key: 'healthInformation',
-    title: 'Health and Compliance',
+    keys: ['healthInformation'],
+    title: 'Health and compliance',
     desc: 'Medical clearance and vaccinations',
     reason: 'Medical clearance and vaccinations are recorded here so a placement can go ahead.',
     icon: Shield,
@@ -71,7 +71,7 @@ const OnboardingPrompt = ({
 
   const derivedCompleted = useMemo(() => {
     if (completedSections && typeof completedSections === 'object') {
-      return STEPS_CONFIG.filter((step) => completedSections[step.key] === true).length;
+      return STEPS_CONFIG.filter((step) => step.keys.every((key) => completedSections[key] === true)).length;
     }
     if (typeof completedSteps === 'number' && !Number.isNaN(completedSteps)) {
       return Math.min(Math.max(completedSteps, 0), STEPS_CONFIG.length);
@@ -82,7 +82,7 @@ const OnboardingPrompt = ({
   const isStepCompleted = useCallback(
     (step) => {
       if (completedSections && typeof completedSections === 'object') {
-        return completedSections[step.key] === true;
+        return step.keys.every((key) => completedSections[key] === true);
       }
       return safePercentage >= step.id * 20;
     },
