@@ -70,40 +70,6 @@ const Onboarding = () => {
     store.checkPersistence();
   }, []);
 
-  const isHealthInfoComplete = (healthInfo) => {
-    if (!healthInfo) return false;
-
-    const requiredFields = [
-      'hasWorkersCompensation',
-      'hasMedicalConditions',
-      'covidVaccinated',
-      'fluVaccinated',
-      'hasHealthClearance',
-      'canLiftPatients',
-      'hasMobilityIssues',
-      'requiresSpecialAccommodation',
-      'hasMentalHealthConcerns',
-    ];
-
-    // Check all required fields are present and not null/undefined
-    const hasAllFields = requiredFields.every(
-      (field) => healthInfo[field] !== null && healthInfo[field] !== undefined
-    );
-
-    // Check conditional requirements
-    const conditionsMet =
-      (!healthInfo.hasWorkersCompensation ||
-        healthInfo.workersCompensationDetails) &&
-      (!healthInfo.hasMedicalConditions ||
-        healthInfo.medicalConditionsDescription) &&
-      (!healthInfo.requiresSpecialAccommodation ||
-        healthInfo.conditionsAffectingWork) &&
-      (!healthInfo.hasMentalHealthConcerns ||
-        healthInfo.mentalHealthImpactOnWork) &&
-      (healthInfo.hasHealthClearance !== true || Boolean(healthInfo.healthClearanceDate));
-
-    return hasAllFields && conditionsMet;
-  };
   // Calculate completed steps and next available step
   const { completedSteps, nextAvailableStep } = useMemo(() => {
     const steps = [];
@@ -219,7 +185,8 @@ const Onboarding = () => {
   const stepMeta = useMemo(() => ({
     1: {
       title: 'Create your professional profile',
-      description: 'Upload your CV, then review the skills, summary, and work experience filled in for you.',
+      description:
+        'Upload your CV if you have not already, then review rate, skills, languages, summary, and experience before continuing.',
     },
     2: {
       title: 'Set your availability',

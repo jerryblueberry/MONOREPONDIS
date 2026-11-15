@@ -53,6 +53,36 @@ const certificationTypeSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  // Onboarding / completeness gates (used by worker-profile pre-save + calculateProfileCompleteness)
+  isMandatory: {
+    type: Boolean,
+    default: false,
+  },
+  isResidencyProof: {
+    type: Boolean,
+    default: false,
+  },
+  isRequiredForTemporaryResidents: {
+    type: Boolean,
+    default: false,
+  },
+  isRequiredForOtherResidencyStatus: {
+    type: Boolean,
+    default: false,
+  },
+  // Matching / NDIS-market screening flags
+  isNdisWorkerScreening: {
+    type: Boolean,
+    default: false,
+  },
+  isPoliceCheck: {
+    type: Boolean,
+    default: false,
+  },
+  isWwcc: {
+    type: Boolean,
+    default: false,
+  },
   acceptableFor: {
     type: String,
     enum: ['Citizens', 'PermanentResidents', 'AllResidents', 'Foreigners','NZCitizens'],
@@ -80,4 +110,9 @@ certificationTypeSchema.pre('validate', function(next) {
 certificationTypeSchema.index({ category: 1 });
 certificationTypeSchema.index({ isVisa: 1 });
 certificationTypeSchema.index({ isCitizenshipProof: 1 });
+certificationTypeSchema.index({ isMandatory: 1 });
+certificationTypeSchema.index({ isResidencyProof: 1 });
+certificationTypeSchema.index({ isNdisWorkerScreening: 1 });
+certificationTypeSchema.index({ isPoliceCheck: 1 });
+certificationTypeSchema.index({ isWwcc: 1 });
 module.exports = mongoose.model('CertificationType', certificationTypeSchema);

@@ -96,8 +96,28 @@ const sendReferenceCheckMail = async ({ email, subject, content, reference }) =>
   return deliver({ to: email, subject, html });
 };
 
+const sendTeamInviteMail = async ({ email, acceptUrl, role, orgName }) => {
+  const safeOrg = String(orgName || 'an organisation').replace(/[<>&]/g, '');
+  const safeRole = String(role || 'staff');
+  const html = `
+    <div style="font-family: system-ui, sans-serif; line-height: 1.5; color: #111;">
+      <h1 style="font-size: 20px;">You're invited to join ${safeOrg}</h1>
+      <p>You have been invited as <strong>${safeRole}</strong> on AECUS Care.</p>
+      <p>Create or sign in to your client account with this email, then open the link below to accept:</p>
+      <p><a href="${acceptUrl}">Accept invitation</a></p>
+      <p style="color:#555;font-size:14px;">This link expires in 7 days.</p>
+    </div>
+  `;
+  return deliver({
+    to: email,
+    subject: `Team invitation — ${safeOrg}`,
+    html,
+  });
+};
+
 module.exports = {
   sendRegistrationMail,
   forgotPasswordMail,
-  sendReferenceCheckMail
+  sendReferenceCheckMail,
+  sendTeamInviteMail,
 };

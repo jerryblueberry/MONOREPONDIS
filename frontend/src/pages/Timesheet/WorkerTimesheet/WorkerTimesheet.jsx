@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
+import { startOfMonth } from 'date-fns';
 import toast from 'react-hot-toast';
 import {
   ArrowDown,
@@ -8,9 +10,11 @@ import {
   ChevronRight,
   Clock,
   DollarSign,
+  Download,
   Eye,
   FileText,
   Filter,
+  History,
   Loader2,
   MapPin,
   MoreVertical,
@@ -26,13 +30,23 @@ import {
   X,
 } from 'lucide-react';
 import ProgressNoteDrawer from '../../../components/ProgressNote/WorkerProgressNote/ProgressNoteDrawer';
+import ComplianceIcons from '../../../components/careRecord/ComplianceIcons';
+import ComplianceChecklist from '../../../components/careRecord/ComplianceChecklist';
+import DrawerSection from '../../../components/careRecord/DrawerSection';
+import StatusChip from '../../../components/careRecord/StatusChip';
+import ViewModeToggle from '../../../components/careRecord/ViewModeToggle';
+import SessionCalendar from '../../../components/careRecord/SessionCalendar';
+import TimesheetandNoteAuditLog from '../../../components/NoteTimesheetAuditLog/TimesheetandNoteAuditLog';
+import { StatusBanner } from '../../../components/ClientComponents/ClientSettings/SettingsPrimitives';
+import { RecordRows } from '../../../components/admin/RecordCard';
 import api from '../../../api/axios';
+import { downloadTimesheetCsv, monthDateBounds } from '../../../utils/exportCsv';
 import DashboardSidebar from '../../../components/workerDashboard/components/DashboardSidebar/DashboardSidebar';
 import WorkerNavbar from '../../../components/Navbar/WorkerNavbar';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button/button';
 import { Checkbox } from '../../../components/ui/checkbox';
-import { FormDialog } from '../../../components/ui/dialog';
+import { FormDialog, FormDrawer } from '../../../components/ui/dialog';
 import DateField from '../../../components/ui/fields/DateField';
 import { CurrencyField, TextField, TimeField } from '../../../components/ui/fields';
 import RichTextField from '../../../components/ui/rich-text/RichTextField';
@@ -82,7 +96,10 @@ const sanitizeNotesHtml = (html) => {
   return temp.innerHTML;
 };
 
-/** Clock block: DateField + 12h TimeField. Date/time share a row from sm up. */
+/**
+ * Clock block for FormDrawer: full-width stacked Date (lg) + Time (lg selects).
+ * Avoids cramped side-by-side date/time rows inside the drawer.
+ */
 function DateTimeFields({
   dateId,
   timeId,
@@ -97,13 +114,13 @@ function DateTimeFields({
   const dateValue = getDatePart(value);
   const timeValue = value ? getTimePart(value) : '';
   const timeDisabled = optional && !dateValue;
+  const helperId = helperText ? `${timeId || dateId}-helper` : undefined;
 
   return (
     <fieldset
-      className={[
-        'min-w-0 flex-1 border-0 p-0',
-        className,
-      ].filter(Boolean).join(' ')}
+      className={['min-w-0 w-full border-0 p-0', className].filter(Boolean).join(' ')}
+      aria-invalid={error || undefined}
+      aria-describedby={helperId}
     >
       <legend className="mb-3 float-none w-full px-0 text-body-sm font-medium text-fg-primary">
         {label}
@@ -113,11 +130,14 @@ function DateTimeFields({
           <span className="text-fg-error" aria-hidden="true"> *</span>
         )}
       </legend>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <p className="text-body-sm font-medium text-fg-primary">Date</p>
+      <div className="flex w-full flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label htmlFor={dateId} className="text-body-sm font-medium text-fg-primary">
+            Date
+          </label>
           <DateField
             id={dateId}
+            size="lg"
             value={dateValue}
             error={error}
             onChange={(nextDate) => {
@@ -132,11 +152,10 @@ function DateTimeFields({
         <TimeField
           id={timeId}
           label="Time"
-          className="min-w-0 flex-[1.15]"
+          className="min-w-0 w-full"
           value={timeValue || (timeDisabled ? '' : '09:00')}
           disabled={timeDisabled}
           error={error}
-          helperText={helperText}
           onChange={(nextTime) => {
             if (!nextTime) {
               if (optional) onChange(null);
@@ -147,16 +166,16 @@ function DateTimeFields({
           }}
         />
       </div>
+      {helperText ? (
+        <p
+          id={helperId}
+          className={`mt-2 text-body-sm ${error ? 'text-fg-error' : 'text-fg-secondary'}`}
+          role={error ? 'alert' : undefined}
+        >
+          {helperText}
+        </p>
+      ) : null}
     </fieldset>
-  );
-}
-
-/** Side-by-side clock pairs on large screens; stacked with a rule on small screens. */
-function DateTimePair({ children }) {
-  return (
-    <div className="flex flex-col gap-5 lg:flex-row lg:items-stretch lg:gap-0">
-      {children}
-    </div>
   );
 }
 
@@ -255,6 +274,12 @@ function TimesheetActionsMenu({ timesheet, isOpen, onToggle, onClose, onAction }
   const items = [
     { key: 'view', label: 'View details', icon: Eye, show: true },
     {
+      key: 'activity',
+      label: 'Activity history',
+      icon: History,
+      show: true,
+    },
+    {
       key: 'submit',
       label: 'Submit for approval',
       icon: Send,
@@ -276,7 +301,7 @@ function TimesheetActionsMenu({ timesheet, isOpen, onToggle, onClose, onAction }
       key: 'progress',
       label: 'Progress note',
       icon: FileText,
-      show: timesheet?.status === 'draft',
+      show: ['draft', 'submitted', 'rejected', 'pending_review', 'approved'].includes(timesheet?.status),
     },
     {
       key: 'delete',
@@ -334,6 +359,7 @@ function TimesheetActionsMenu({ timesheet, isOpen, onToggle, onClose, onAction }
 }
 
 const WorkerTimesheet = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [timesheets, setTimesheets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [analytics, setAnalytics] = useState({
@@ -358,6 +384,8 @@ const WorkerTimesheet = () => {
   });
   const [sort, setSort] = useState({ field: 'clockIn', direction: 'desc' });
   const [showFiltersPanel, setShowFiltersPanel] = useState(false);
+  const [layout, setLayout] = useState('list');
+  const [calendarMonth, setCalendarMonth] = useState(() => startOfMonth(new Date()));
 
   const [activeTimesheet, setActiveTimesheet] = useState(null);
   const [openClockInModal, setOpenClockInModal] = useState(false);
@@ -367,13 +395,22 @@ const WorkerTimesheet = () => {
   const [openDetailModal, setOpenDetailModal] = useState(false);
   const [selectedTimesheet, setSelectedTimesheet] = useState(null);
   const [actionMenuId, setActionMenuId] = useState(null);
+  const [activityLogs, setActivityLogs] = useState([]);
+  const [activityCompliance, setActivityCompliance] = useState(null);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [detailFocusActivity, setDetailFocusActivity] = useState(false);
+  const activitySectionRef = useRef(null);
 
   const [clockInData, setClockInData] = useState({
+    clientId: '',
     clientName: '',
+    jobId: '',
+    supportCategory: '',
     workType: 'support',
     location: { address: '' },
     clockIn: null,
   });
+  const [supportClients, setSupportClients] = useState([]);
   const [clockOutData, setClockOutData] = useState({
     notes: '',
     breaks: [],
@@ -397,6 +434,91 @@ const WorkerTimesheet = () => {
   const [openBreakModal, setOpenBreakModal] = useState(false);
   const [savingTimesheet, setSavingTimesheet] = useState(false);
   const [openProgressDrawer, setOpenProgressDrawer] = useState(false);
+  const deepLinkHandled = useRef(false);
+
+  const fetchTimesheetActivity = useCallback(async (timesheetId) => {
+    if (!timesheetId) return;
+    setActivityLoading(true);
+    try {
+      const { data } = await api.get(`/timesheet/${timesheetId}/activity`, {
+        params: { limit: 20 },
+      });
+      setActivityLogs(data?.data?.logs || []);
+      setActivityCompliance(data?.data?.compliance || null);
+    } catch (error) {
+      console.error('Error loading activity:', error);
+      setActivityLogs([]);
+      showNotification(
+        error?.response?.data?.message || 'Could not load activity history',
+        'error',
+      );
+    } finally {
+      setActivityLoading(false);
+    }
+  }, []);
+
+  const activityFetchedForRef = useRef(null);
+
+  const openTimesheetDetail = useCallback((timesheet, { focusActivity = false } = {}) => {
+    setSelectedTimesheet(timesheet);
+    setDetailFocusActivity(focusActivity);
+    setActivityLogs([]);
+    activityFetchedForRef.current = null;
+    // Use list compliance immediately; defer audit trail so drawer paints first.
+    setActivityCompliance(timesheet?.compliance || null);
+    setOpenDetailModal(true);
+  }, []);
+
+  useEffect(() => {
+    if (!openDetailModal || !selectedTimesheet?._id) return undefined;
+    if (activityFetchedForRef.current === String(selectedTimesheet._id)) return undefined;
+    const delay = detailFocusActivity ? 0 : 350;
+    setActivityLoading(true);
+    const timer = window.setTimeout(() => {
+      activityFetchedForRef.current = String(selectedTimesheet._id);
+      fetchTimesheetActivity(selectedTimesheet._id);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [
+    openDetailModal,
+    selectedTimesheet?._id,
+    detailFocusActivity,
+    fetchTimesheetActivity,
+  ]);
+
+  useEffect(() => {
+    if (deepLinkHandled.current || loading || !timesheets.length) return;
+    const timesheetId = searchParams.get('timesheetId');
+    const intent = searchParams.get('intent');
+    if (!timesheetId) return;
+
+    const match = timesheets.find((row) => String(row._id) === String(timesheetId));
+    if (!match) return;
+
+    deepLinkHandled.current = true;
+    setSelectedTimesheet(match);
+    if (intent === 'progress-notes') {
+      setOpenProgressDrawer(true);
+    } else if (intent === 'activity') {
+      openTimesheetDetail(match, { focusActivity: true });
+    } else {
+      openTimesheetDetail(match, { focusActivity: false });
+    }
+
+    const next = new URLSearchParams(searchParams);
+    next.delete('timesheetId');
+    next.delete('noteId');
+    next.delete('intent');
+    setSearchParams(next, { replace: true });
+  }, [loading, timesheets, searchParams, setSearchParams, openTimesheetDetail]);
+
+  useEffect(() => {
+    if (!openDetailModal || !detailFocusActivity || activityLoading) return undefined;
+    const timer = window.setTimeout(() => {
+      activitySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [openDetailModal, detailFocusActivity, activityLoading, activityLogs.length]);
 
   const [currentTime, setCurrentTime] = useState(new Date());
 
@@ -405,6 +527,38 @@ const WorkerTimesheet = () => {
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const cacheKey = 'worker-support-clients-v1';
+    const cached = sessionStorage.getItem(cacheKey);
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          setSupportClients(parsed);
+          return undefined; // session-scoped; avoid StrictMode/remount refetch chatter
+        }
+      } catch {
+        /* ignore bad cache */
+      }
+    }
+    (async () => {
+      try {
+        const response = await api.get('/timesheet/support-clients');
+        if (!cancelled && response.data?.success) {
+          const clients = response.data.data?.clients || [];
+          setSupportClients(clients);
+          sessionStorage.setItem(cacheKey, JSON.stringify(clients));
+        }
+      } catch {
+        if (!cancelled) setSupportClients([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -431,14 +585,26 @@ const WorkerTimesheet = () => {
         limit: pagination.limit,
         ...filters,
       };
-      const mappedSort = mapSortParam(sort.field, sort.direction);
-      if (mappedSort) params.sort = mappedSort;
+      if (layout === 'calendar') {
+        const bounds = monthDateBounds(calendarMonth);
+        params.startDate = bounds.startDate;
+        params.endDate = bounds.endDate;
+        params.page = 1;
+        params.limit = 500;
+        params.sort = 'date-asc';
+      } else {
+        const mappedSort = mapSortParam(sort.field, sort.direction);
+        if (mappedSort) params.sort = mappedSort;
+      }
 
       const response = await api.get('/timesheet/my-timesheets', { params });
 
       let fetchedTimesheets = response?.data?.data?.timesheets || [];
-      if (!mappedSort && sort.field) {
-        fetchedTimesheets = clientSortTimesheets(fetchedTimesheets, sort.field, sort.direction);
+      if (layout !== 'calendar') {
+        const mappedSort = mapSortParam(sort.field, sort.direction);
+        if (!mappedSort && sort.field) {
+          fetchedTimesheets = clientSortTimesheets(fetchedTimesheets, sort.field, sort.direction);
+        }
       }
       const serverAnalytics = response?.data?.data?.analytics;
 
@@ -467,7 +633,29 @@ const WorkerTimesheet = () => {
     fetchTimesheets();
     fetchActiveTimesheet();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- match prior fetch triggers
-  }, [pagination.current, filters, sort]);
+  }, [pagination.current, filters, sort, layout, calendarMonth]);
+
+  const handleExportCsv = async () => {
+    try {
+      const exportParams = { ...filters };
+      if (layout === 'calendar') {
+        const bounds = monthDateBounds(calendarMonth);
+        exportParams.startDate = bounds.startDate;
+        exportParams.endDate = bounds.endDate;
+      }
+      const mappedSort = mapSortParam(sort.field, sort.direction);
+      if (mappedSort) exportParams.sort = mappedSort;
+      await downloadTimesheetCsv(
+        api,
+        '/timesheet/my-timesheets',
+        exportParams,
+        `my-timesheets_${Date.now()}.csv`,
+      );
+      toast.success('CSV exported');
+    } catch (error) {
+      toast.error(error?.message || 'Export failed');
+    }
+  };
 
   const handleFilterChange = (name, value) => {
     setFilters((prev) => ({ ...prev, [name]: value }));
@@ -504,13 +692,24 @@ const WorkerTimesheet = () => {
 
   const handleClockIn = async () => {
     try {
-      const payload = { ...clockInData };
-      if (!payload.clockIn) delete payload.clockIn;
-      else payload.clockIn = new Date(payload.clockIn);
+      const payload = {
+        workType: clockInData.workType,
+        location: clockInData.location,
+        ...(clockInData.clientId ? { clientId: clockInData.clientId } : {}),
+        ...(clockInData.jobId ? { jobId: clockInData.jobId } : {}),
+        ...(clockInData.supportCategory ? { supportCategory: clockInData.supportCategory } : {}),
+        ...(clockInData.clientName && !clockInData.clientId
+          ? { clientName: clockInData.clientName }
+          : {}),
+      };
+      if (clockInData.clockIn) payload.clockIn = new Date(clockInData.clockIn);
       await api.post('/timesheet/clock-in', payload);
       setOpenClockInModal(false);
       setClockInData({
+        clientId: '',
         clientName: '',
+        jobId: '',
+        supportCategory: '',
         workType: 'support',
         location: { address: '' },
         clockIn: null,
@@ -530,26 +729,45 @@ const WorkerTimesheet = () => {
       const payload = { ...clockOutData, timesheetId: activeTimesheet._id };
       if (!payload.clockOut) delete payload.clockOut;
       else payload.clockOut = new Date(payload.clockOut);
-      await api.post('/timesheet/clock-out', payload);
+      const { data } = await api.post('/timesheet/clock-out', payload);
       setOpenClockOutModal(false);
       setClockOutData({ notes: '', breaks: [], clockOut: null });
       fetchActiveTimesheet();
       fetchTimesheets();
-      showNotification('Clocked out successfully!', 'success');
+      const clockedOut = data?.timesheet || {
+        ...activeTimesheet,
+        clockOut: payload.clockOut || new Date(),
+      };
+      setSelectedTimesheet(clockedOut);
+      setOpenProgressDrawer(true);
+      showNotification('Shift ended — write a progress note', 'success');
     } catch (error) {
       console.error('Error clocking out:', error);
       showNotification('Error clocking out', 'error');
     }
   };
 
-  const handleSubmitTimesheet = async (timesheetId) => {
+  const handleSubmitTimesheet = async (timesheetId, timesheetRow = null) => {
+    const row = timesheetRow
+      || timesheets.find((t) => String(t._id) === String(timesheetId))
+      || selectedTimesheet;
+    if (row && !row.clockOut) {
+      showNotification('Clock out before submitting for approval', 'error');
+      return;
+    }
     try {
       await api.patch(`/timesheet/${timesheetId}/submit`);
       fetchTimesheets();
+      if (openDetailModal && String(selectedTimesheet?._id) === String(timesheetId)) {
+        fetchTimesheetActivity(timesheetId);
+      }
       showNotification('Timesheet submitted for approval', 'success');
     } catch (error) {
       console.error('Error submitting timesheet:', error);
-      showNotification('Error submitting timesheet', 'error');
+      showNotification(
+        error?.response?.data?.message || 'Error submitting timesheet',
+        'error',
+      );
     }
   };
 
@@ -564,6 +782,37 @@ const WorkerTimesheet = () => {
     && breakForm.endAt
     && !isClockOutAfterClockIn(breakForm.startAt, breakForm.endAt),
   );
+
+  const breakOutsideSession = (() => {
+    if (!selectedTimesheet || !breakForm.startAt || !breakForm.endAt || breakRangeInvalid) {
+      return '';
+    }
+    const sessionStart = selectedTimesheet.clockIn
+      ? new Date(selectedTimesheet.clockIn)
+      : null;
+    const sessionEnd = selectedTimesheet.clockOut
+      ? new Date(selectedTimesheet.clockOut)
+      : null;
+    const start = new Date(breakForm.startAt);
+    const end = new Date(breakForm.endAt);
+    if (sessionStart && start < sessionStart) {
+      return 'Break must start at or after clock in';
+    }
+    if (
+      sessionEnd
+      && sessionStart
+      && sessionEnd.getTime() > sessionStart.getTime()
+      && end > sessionEnd
+    ) {
+      return 'Break must end at or before clock out';
+    }
+    return '';
+  })();
+
+  const breakFormInvalid = breakRangeInvalid || Boolean(breakOutsideSession);
+  const breakEndHelperText = breakRangeInvalid
+    ? 'Break end must be after break start'
+    : (breakOutsideSession || 'Suggested default is 30 minutes after start');
 
   const handleSaveTimesheet = async () => {
     if (!timesheetForm.clockIn) {
@@ -598,7 +847,10 @@ const WorkerTimesheet = () => {
       fetchTimesheets();
     } catch (error) {
       console.error('Save timesheet failed:', error);
-      showNotification('Failed to save timesheet', 'error');
+      showNotification(
+        error?.response?.data?.message || 'Failed to save timesheet',
+        'error',
+      );
     } finally {
       setSavingTimesheet(false);
     }
@@ -619,24 +871,62 @@ const WorkerTimesheet = () => {
   };
 
   const handleAddBreak = async () => {
-    if (!selectedTimesheet || !breakForm.startAt || !breakForm.endAt) return;
+    if (!selectedTimesheet || !breakForm.startAt || !breakForm.endAt) {
+      showNotification('Break start and end are required', 'error');
+      return;
+    }
     if (breakRangeInvalid) {
       showNotification('Break end must be after break start', 'error');
       return;
     }
+    if (breakOutsideSession) {
+      showNotification(breakOutsideSession, 'error');
+      return;
+    }
     try {
-      await api.post(`/timesheet/${selectedTimesheet._id}/breaks`, {
+      const { data } = await api.post(`/timesheet/${selectedTimesheet._id}/breaks`, {
         startTime: breakForm.startAt,
         endTime: breakForm.endAt,
         reason: breakForm.reason || '',
       });
       setOpenBreakModal(false);
       setBreakForm({ startAt: null, endAt: null, reason: '' });
+      if (data?.timesheet) {
+        setSelectedTimesheet(data.timesheet);
+      }
       fetchTimesheets();
       showNotification('Break added successfully', 'success');
     } catch (error) {
       console.error('Error adding break:', error);
-      showNotification('Error adding break', 'error');
+      showNotification(
+        error?.response?.data?.message || 'Error adding break',
+        'error',
+      );
+    }
+  };
+
+  const handleRemoveBreak = async (breakId) => {
+    if (!selectedTimesheet?._id || !breakId) return;
+    try {
+      const { data } = await api.delete(
+        `/timesheet/${selectedTimesheet._id}/breaks/${breakId}`,
+      );
+      if (data?.timesheet) {
+        setSelectedTimesheet(data.timesheet);
+      } else {
+        setSelectedTimesheet((prev) => ({
+          ...prev,
+          breaks: (prev.breaks || []).filter((item) => String(item._id) !== String(breakId)),
+        }));
+      }
+      fetchTimesheets();
+      showNotification('Break removed', 'success');
+    } catch (error) {
+      console.error('Error removing break:', error);
+      showNotification(
+        error?.response?.data?.message || 'Error removing break',
+        'error',
+      );
     }
   };
 
@@ -673,10 +963,13 @@ const WorkerTimesheet = () => {
     setSelectedTimesheet(timesheet);
     switch (actionKey) {
       case 'view':
-        setOpenDetailModal(true);
+        openTimesheetDetail(timesheet, { focusActivity: false });
+        break;
+      case 'activity':
+        openTimesheetDetail(timesheet, { focusActivity: true });
         break;
       case 'submit':
-        handleSubmitTimesheet(timesheet._id);
+        handleSubmitTimesheet(timesheet._id, timesheet);
         break;
       case 'edit':
         setTimesheetForm({
@@ -688,9 +981,10 @@ const WorkerTimesheet = () => {
         break;
       case 'break': {
         const base = timesheet.clockIn ? new Date(timesheet.clockIn) : new Date();
+        const suggestedEnd = new Date(base.getTime() + 30 * 60 * 1000);
         setBreakForm({
           startAt: base,
-          endAt: combineDateAndTime(base, '12:00'),
+          endAt: suggestedEnd,
           reason: '',
         });
         setOpenBreakModal(true);
@@ -708,12 +1002,12 @@ const WorkerTimesheet = () => {
   };
 
   const dialogFooter = (cancelLabel, onCancel, submitLabel, onSubmit, { disabled, loading, destructive } = {}) => (
-    <div className="grid w-full grid-cols-2 gap-3 sm:ml-auto sm:flex sm:w-auto sm:shrink-0">
+    <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
       <Button
         type="button"
         variant="secondary"
         size="lg"
-        className="w-full cursor-pointer sm:w-auto"
+        className="w-full cursor-pointer"
         onClick={onCancel}
         disabled={loading}
       >
@@ -724,7 +1018,7 @@ const WorkerTimesheet = () => {
         variant="primary"
         size="lg"
         destructive={destructive}
-        className="w-full cursor-pointer sm:w-auto"
+        className="w-full cursor-pointer"
         onClick={onSubmit}
         disabled={disabled || loading}
         loading={loading}
@@ -751,6 +1045,7 @@ const WorkerTimesheet = () => {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <ViewModeToggle value={layout} onChange={setLayout} />
                 {activeTimesheet ? (
                   <Button
                     type="button"
@@ -791,6 +1086,16 @@ const WorkerTimesheet = () => {
                 </Button>
                 <Button
                   type="button"
+                  variant="secondary"
+                  size="lg"
+                  className="cursor-pointer"
+                  leadingIcon={<Download aria-hidden="true" />}
+                  onClick={handleExportCsv}
+                >
+                  Export CSV
+                </Button>
+                <Button
+                  type="button"
                   variant="primary"
                   size="lg"
                   className="cursor-pointer"
@@ -802,6 +1107,19 @@ const WorkerTimesheet = () => {
                 </Button>
               </div>
             </header>
+
+            {(() => {
+              const draftsMissingClockOut = timesheets.filter(
+                (t) => t.status === 'draft' && !t.clockOut && String(t._id) !== String(activeTimesheet?._id),
+              ).length;
+              if (!draftsMissingClockOut) return null;
+              return (
+                <StatusBanner variant="warning" title="Drafts need clock out">
+                  {draftsMissingClockOut} draft {draftsMissingClockOut === 1 ? 'entry is' : 'entries are'} still
+                  open. Clock out before submitting for approval.
+                </StatusBanner>
+              );
+            })()}
 
             {activeTimesheet ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-border-warning bg-bg-warning-subtle px-4 py-3">
@@ -967,6 +1285,17 @@ const WorkerTimesheet = () => {
             ) : null}
 
             <div className="relative flex min-h-0 flex-1 flex-col">
+              {layout === 'calendar' ? (
+                <SessionCalendar
+                  month={calendarMonth}
+                  onMonthChange={setCalendarMonth}
+                  items={timesheets}
+                  loading={loading}
+                  onSelect={(row) => openTimesheetDetail(row)}
+                  getTitle={(row) => row.clientName || 'Session'}
+                />
+              ) : (
+              <>
               <Table
                 aria-label="Timesheets"
                 className="min-w-[960px]"
@@ -1050,14 +1379,21 @@ const WorkerTimesheet = () => {
                   ) : (
                     timesheets.map((timesheet) => {
                       const workType = getWorkTypeInfo(timesheet.workType);
+                      const notes = Array.isArray(timesheet.progressNotes)
+                        ? timesheet.progressNotes
+                        : [];
+                      const hasSubmittedNote = notes.some((n) =>
+                        ['submitted', 'reviewed', 'approved'].includes(n.status),
+                      );
+                      const compliance = timesheet.compliance;
+                      const needsNoteBadge = compliance
+                        ? !compliance.hasLockedNote
+                        : Boolean(timesheet.clockOut) && !hasSubmittedNote;
                       return (
                         <TableRow
                           key={timesheet._id}
                           className="cursor-pointer"
-                          onClick={() => {
-                            setSelectedTimesheet(timesheet);
-                            setOpenDetailModal(true);
-                          }}
+                          onClick={() => openTimesheetDetail(timesheet)}
                         >
                           <TableCell>
                             <p className="text-body-sm font-medium text-fg-primary">
@@ -1109,9 +1445,19 @@ const WorkerTimesheet = () => {
                             </span>
                           </TableCell>
                           <TableCell>
-                            <Badge variant={getStatusBadgeVariant(timesheet.status)} size="lg">
-                              {formatStatusLabel(timesheet.status)}
-                            </Badge>
+                            <div className="flex flex-col items-start gap-1.5">
+                              <Badge variant={getStatusBadgeVariant(timesheet.status)} size="lg">
+                                {formatStatusLabel(timesheet.status)}
+                              </Badge>
+                              {compliance ? (
+                                <ComplianceIcons compliance={compliance} />
+                              ) : null}
+                              {needsNoteBadge ? (
+                                <Badge variant="warning" size="lg" fill="outline">
+                                  Note needed
+                                </Badge>
+                              ) : null}
+                            </div>
                           </TableCell>
                           <TableCell className="text-right">
                             <TimesheetActionsMenu
@@ -1133,6 +1479,8 @@ const WorkerTimesheet = () => {
                   <Loader2 className="h-5 w-5 animate-spin text-fg-brand" />
                 </div>
               ) : null}
+              </>
+              )}
             </div>
           </div>
         </main>
@@ -1151,16 +1499,47 @@ const WorkerTimesheet = () => {
         title="Clock in"
         description="Start tracking time for a client session."
         footer={dialogFooter('Cancel', () => setOpenClockInModal(false), 'Start clock', handleClockIn, {
-          disabled: !clockInData.workType,
+          disabled: !clockInData.workType || (!clockInData.clientId && !clockInData.clientName.trim()),
         })}
       >
         <div className="flex flex-col gap-4">
-          <TextField
-            label="Client name"
-            value={clockInData.clientName}
-            onChange={(e) => setClockInData({ ...clockInData, clientName: e.target.value })}
-            placeholder="Enter client name"
-          />
+          {supportClients.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-body-sm font-medium text-fg-primary">Client</label>
+              <SelectV2
+                value={clockInData.clientId || undefined}
+                onValueChange={(value) => {
+                  const selected = supportClients.find((c) => String(c.clientId) === String(value));
+                  setClockInData({
+                    ...clockInData,
+                    clientId: value,
+                    clientName: selected?.clientName || '',
+                    jobId: selected?.jobId ? String(selected.jobId) : '',
+                    supportCategory: selected?.supportCategory || '',
+                  });
+                }}
+              >
+                <SelectTriggerV2 className="w-full">
+                  <SelectValue placeholder="Select a client you support" />
+                </SelectTriggerV2>
+                <SelectContentV2>
+                  {supportClients.map((client) => (
+                    <SelectItem key={String(client.clientId)} value={String(client.clientId)}>
+                      {client.clientName}
+                      {client.ndisNumber ? ` · NDIS ${client.ndisNumber}` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectContentV2>
+              </SelectV2>
+            </div>
+          ) : (
+            <TextField
+              label="Client name"
+              value={clockInData.clientName}
+              onChange={(e) => setClockInData({ ...clockInData, clientName: e.target.value, clientId: '' })}
+              placeholder="Enter client name (link a job to pick clients)"
+            />
+          )}
           <WorkTypeSelect
             label="Work type"
             value={clockInData.workType}
@@ -1213,14 +1592,14 @@ const WorkerTimesheet = () => {
         />
       </FormDialog>
 
-      <FormDialog
+      <FormDrawer
         open={openTimesheetModal}
         onOpenChange={(next) => { if (!next) setOpenTimesheetModal(false); }}
-        size="wide"
         title={timesheetForm._id ? 'Edit timesheet' : 'New timesheet entry'}
         description="Record clock times, rate, and notes."
+        onClose={() => setOpenTimesheetModal(false)}
         footer={dialogFooter('Cancel', () => setOpenTimesheetModal(false), timesheetForm._id ? 'Save changes' : 'Create entry', handleSaveTimesheet, {
-          disabled: !timesheetForm.workType || !timesheetForm.clockIn,
+          disabled: !timesheetForm.workType || !timesheetForm.clockIn || clockRangeInvalid,
           loading: savingTimesheet,
         })}
       >
@@ -1233,18 +1612,13 @@ const WorkerTimesheet = () => {
               placeholder="Client name"
               inputClassName="bg-bg-secondary focus-within:bg-bg-primary"
             />
-            <DateTimePair>
+            <div className="flex flex-col gap-5">
               <DateTimeFields
                 dateId="timesheet-clock-in-date"
                 timeId="timesheet-clock-in-time"
                 label="Clock in"
                 value={timesheetForm.clockIn}
                 onChange={(next) => setTimesheetForm({ ...timesheetForm, clockIn: next })}
-                className="lg:pr-6"
-              />
-              <div
-                className="hidden w-px shrink-0 self-stretch bg-border-default lg:block"
-                aria-hidden="true"
               />
               <DateTimeFields
                 dateId="timesheet-clock-out-date"
@@ -1252,31 +1626,32 @@ const WorkerTimesheet = () => {
                 label="Clock out"
                 value={timesheetForm.clockOut}
                 optional
+                error={clockRangeInvalid}
+                helperText={
+                  clockRangeInvalid
+                    ? 'Clock out must be after clock in'
+                    : ''
+                }
                 onChange={(next) => setTimesheetForm({ ...timesheetForm, clockOut: next })}
-                className="border-t border-border-default pt-5 lg:border-t-0 lg:pt-0 lg:pl-6"
               />
-            </DateTimePair>
+            </div>
           </FormSection>
 
           <FormSection title="Billing">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-4">
-              <div className="min-w-0 flex-1">
-                <WorkTypeSelect
-                  label="Work type"
-                  value={timesheetForm.workType}
-                  onValueChange={(value) => setTimesheetForm({ ...timesheetForm, workType: value })}
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <CurrencyField
-                  label="Hourly rate"
-                  min={0}
-                  step={0.01}
-                  value={timesheetForm.hourlyRate}
-                  onChange={(e) => setTimesheetForm({ ...timesheetForm, hourlyRate: Number(e.target.value) })}
-                  inputClassName="bg-bg-secondary focus-within:bg-bg-primary"
-                />
-              </div>
+            <div className="flex flex-col gap-4">
+              <WorkTypeSelect
+                label="Work type"
+                value={timesheetForm.workType}
+                onValueChange={(value) => setTimesheetForm({ ...timesheetForm, workType: value })}
+              />
+              <CurrencyField
+                label="Hourly rate"
+                min={0}
+                step={0.01}
+                value={timesheetForm.hourlyRate}
+                onChange={(e) => setTimesheetForm({ ...timesheetForm, hourlyRate: Number(e.target.value) })}
+                inputClassName="bg-bg-secondary focus-within:bg-bg-primary"
+              />
             </div>
             <div className="flex items-center gap-2">
               <Checkbox
@@ -1303,41 +1678,38 @@ const WorkerTimesheet = () => {
             />
           </FormSection>
         </div>
-      </FormDialog>
+      </FormDrawer>
 
-      <FormDialog
+      <FormDrawer
         open={openBreakModal}
         onOpenChange={(next) => { if (!next) setOpenBreakModal(false); }}
         title="Add break"
         description="Record a break during this draft timesheet."
+        onClose={() => setOpenBreakModal(false)}
         footer={dialogFooter('Cancel', () => setOpenBreakModal(false), 'Add break', handleAddBreak, {
-          disabled: !breakForm.startAt || !breakForm.endAt,
+          disabled: !breakForm.startAt || !breakForm.endAt || breakFormInvalid,
         })}
       >
         <div className="flex flex-col gap-6">
           <FormSection title="Break window">
-            <DateTimePair>
+            <div className="flex flex-col gap-5">
               <DateTimeFields
                 dateId="break-start-date"
                 timeId="break-start-time"
                 label="Start"
                 value={breakForm.startAt}
                 onChange={(next) => setBreakForm({ ...breakForm, startAt: next })}
-                className="lg:pr-6"
-              />
-              <div
-                className="hidden w-px shrink-0 self-stretch bg-border-default lg:block"
-                aria-hidden="true"
               />
               <DateTimeFields
                 dateId="break-end-date"
                 timeId="break-end-time"
                 label="End"
                 value={breakForm.endAt}
+                error={breakFormInvalid}
+                helperText={breakEndHelperText}
                 onChange={(next) => setBreakForm({ ...breakForm, endAt: next })}
-                className="border-t border-border-default pt-5 lg:border-t-0 lg:pt-0 lg:pl-6"
               />
-            </DateTimePair>
+            </div>
           </FormSection>
           <FormSection title="Details">
             <TextField
@@ -1349,7 +1721,7 @@ const WorkerTimesheet = () => {
             />
           </FormSection>
         </div>
-      </FormDialog>
+      </FormDrawer>
 
       <FormDialog
         open={openDeleteDialog}
@@ -1377,198 +1749,252 @@ const WorkerTimesheet = () => {
         ) : null}
       </FormDialog>
 
-      <FormDialog
+      <FormDrawer
         open={openDetailModal}
-        onOpenChange={(next) => { if (!next) setOpenDetailModal(false); }}
-        size="wide"
+        onOpenChange={(next) => {
+          if (!next) {
+            setOpenDetailModal(false);
+            setDetailFocusActivity(false);
+            setActivityLogs([]);
+            setActivityCompliance(null);
+          }
+        }}
         title="Timesheet details"
+        description={
+          selectedTimesheet
+            ? `${selectedTimesheet.clientName || 'Session'} · ${dayjs(selectedTimesheet.clockIn).format('MMM D, YYYY')}`
+            : 'Session summary, compliance, and activity history.'
+        }
+        onClose={() => {
+          setOpenDetailModal(false);
+          setDetailFocusActivity(false);
+        }}
         footer={
-          <div className="flex w-full flex-col gap-3 sm:ml-auto sm:flex-row sm:justify-end">
+          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              className="w-full cursor-pointer"
+              onClick={() => {
+                setOpenDetailModal(false);
+                setDetailFocusActivity(false);
+              }}
+            >
+              Close
+            </Button>
             {selectedTimesheet?.status === 'draft' ? (
               <Button
                 type="button"
                 variant="primary"
                 size="lg"
-                className="w-full cursor-pointer sm:w-auto"
+                className="w-full cursor-pointer"
+                disabled={!selectedTimesheet.clockOut}
                 onClick={() => {
-                  handleSubmitTimesheet(selectedTimesheet._id);
+                  handleSubmitTimesheet(selectedTimesheet._id, selectedTimesheet);
                   setOpenDetailModal(false);
                 }}
               >
                 <Send className="h-4 w-4" aria-hidden="true" />
                 Submit for approval
               </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="secondary"
-              size="lg"
-              className="w-full cursor-pointer sm:w-auto"
-              onClick={() => setOpenDetailModal(false)}
-            >
-              Close
-            </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                className="w-full cursor-pointer"
+                onClick={() => {
+                  setOpenDetailModal(false);
+                  setOpenProgressDrawer(true);
+                }}
+              >
+                <FileText className="h-4 w-4" aria-hidden="true" />
+                Progress notes
+              </Button>
+            )}
           </div>
         }
       >
         {selectedTimesheet ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <section className="rounded-sm border border-border-default bg-bg-secondary p-4">
-              <h3 className="text-body-md font-semibold text-fg-primary">Session</h3>
-              <dl className="mt-3 flex flex-col gap-3">
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Client</dt>
-                  <dd className="text-body-md font-medium text-fg-primary">{selectedTimesheet.clientName}</dd>
-                </div>
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Work type</dt>
-                  <dd className="mt-1">
-                    <Badge
-                      variant={getWorkTypeInfo(selectedTimesheet.workType).variant}
-                      size="lg"
-                      fill="outline"
-                    >
-                      {getWorkTypeInfo(selectedTimesheet.workType).label}
-                    </Badge>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Status</dt>
-                  <dd className="mt-1">
-                    <Badge variant={getStatusBadgeVariant(selectedTimesheet.status)} size="lg">
-                      {formatStatusLabel(selectedTimesheet.status)}
-                    </Badge>
-                  </dd>
-                </div>
-                {selectedTimesheet.location?.address ? (
-                  <div>
-                    <dt className="text-body-sm text-fg-secondary">Location</dt>
-                    <dd className="text-body-md text-fg-primary">{selectedTimesheet.location.address}</dd>
-                  </div>
-                ) : null}
-              </dl>
-            </section>
-            <section className="rounded-sm border border-border-default bg-bg-elevated p-4">
-              <h3 className="text-body-md font-semibold text-fg-primary">Time & earnings</h3>
-              <dl className="mt-3 flex flex-col gap-3">
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Date</dt>
-                  <dd className="text-body-md font-medium text-fg-primary">
-                    {dayjs(selectedTimesheet.clockIn).format('dddd, MMMM D, YYYY')}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Time</dt>
-                  <dd className="text-body-md font-medium text-fg-primary">
-                    {dayjs(selectedTimesheet.clockIn).format('h:mm A')} –{' '}
-                    {selectedTimesheet.clockOut
-                      ? dayjs(selectedTimesheet.clockOut).format('h:mm A')
-                      : 'Active'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Total hours</dt>
-                  <dd className="text-body-md font-semibold tabular-nums text-fg-primary">
-                    {Number(selectedTimesheet.totalHours || 0).toFixed(1)} hrs
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Hourly rate</dt>
-                  <dd className="text-body-md tabular-nums text-fg-primary">
-                    ${Number(selectedTimesheet.hourlyRate || 0).toFixed(2)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Earnings</dt>
-                  <dd className="text-body-md font-semibold tabular-nums text-fg-brand">
-                    ${Number(selectedTimesheet.totalPay || 0).toFixed(2)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-body-sm text-fg-secondary">Billing</dt>
-                  <dd className="mt-1">
-                    <Badge
-                      variant={selectedTimesheet.billable === false ? 'gray' : 'success'}
-                      size="lg"
-                      fill="outline"
-                    >
-                      {selectedTimesheet.billable === false ? 'Non-billable' : 'Billable'}
-                    </Badge>
-                  </dd>
-                </div>
-              </dl>
-            </section>
+          <div className="flex flex-col gap-6">
+            {!selectedTimesheet.clockOut && selectedTimesheet.status === 'draft' ? (
+              <StatusBanner variant="warning" title="Still clocked in">
+                Add a clock-out time before submitting this timesheet for approval.
+              </StatusBanner>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusChip status={selectedTimesheet.status} />
+              <Badge
+                variant={getWorkTypeInfo(selectedTimesheet.workType).variant}
+                size="lg"
+              >
+                {getWorkTypeInfo(selectedTimesheet.workType).label}
+              </Badge>
+              <Badge
+                variant={selectedTimesheet.billable === false ? 'gray' : 'brand'}
+                size="lg"
+              >
+                {selectedTimesheet.billable === false ? 'Non-billable' : 'Billable'}
+              </Badge>
+              {(activityCompliance || selectedTimesheet.compliance) ? (
+                <ComplianceIcons compliance={activityCompliance || selectedTimesheet.compliance} />
+              ) : null}
+            </div>
+
+            <DrawerSection
+              title="Care-record readiness"
+              hint="What admin needs before this session can be approved."
+            >
+              <ComplianceChecklist
+                compliance={activityCompliance || selectedTimesheet.compliance}
+              />
+            </DrawerSection>
+
+            {selectedTimesheet.status === 'returned' && (selectedTimesheet.returnReason || selectedTimesheet.rejectionReason) ? (
+              <DrawerSection title="Returned for revision">
+                <p className="whitespace-pre-wrap rounded-sm border border-border-warning bg-bg-warning-subtle px-3 py-2.5 text-body-sm text-fg-primary">
+                  {selectedTimesheet.returnReason || selectedTimesheet.rejectionReason}
+                </p>
+              </DrawerSection>
+            ) : null}
+
             {selectedTimesheet.status === 'rejected' && selectedTimesheet.rejectionReason ? (
-              <section className="md:col-span-2 rounded-sm border border-border-error bg-bg-error-subtle p-4">
-                <h3 className="text-body-md font-semibold text-fg-error">Rejection reason</h3>
-                <p className="mt-2 whitespace-pre-wrap text-body-sm text-fg-primary">
+              <DrawerSection title="Rejection reason">
+                <p className="whitespace-pre-wrap rounded-sm border border-border-error bg-bg-error-subtle px-3 py-2.5 text-body-sm text-fg-primary">
                   {selectedTimesheet.rejectionReason}
                 </p>
-              </section>
+              </DrawerSection>
             ) : null}
-            {(selectedTimesheet.approvedBy || selectedTimesheet.approvedAt) ? (
-              <section className="md:col-span-2 rounded-sm border border-border-default bg-bg-secondary p-4">
-                <h3 className="text-body-md font-semibold text-fg-primary">Approval</h3>
-                <dl className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {formatPersonName(selectedTimesheet.approvedBy) ? (
-                    <div>
-                      <dt className="text-body-sm text-fg-secondary">Approved by</dt>
-                      <dd className="text-body-md font-medium text-fg-primary">
-                        {formatPersonName(selectedTimesheet.approvedBy)}
-                      </dd>
-                    </div>
-                  ) : null}
-                  {selectedTimesheet.approvedAt ? (
-                    <div>
-                      <dt className="text-body-sm text-fg-secondary">Approved at</dt>
-                      <dd className="text-body-md font-medium text-fg-primary">
-                        {dayjs(selectedTimesheet.approvedAt).format('MMM D, YYYY h:mm A')}
-                      </dd>
-                    </div>
-                  ) : null}
-                </dl>
-              </section>
-            ) : null}
+
+            <DrawerSection title="Session">
+              <RecordRows
+                compact
+                rows={[
+                  ['Client', selectedTimesheet.clientName || '—'],
+                  ['Date', dayjs(selectedTimesheet.clockIn).format('dddd, MMMM D, YYYY')],
+                  [
+                    'Time',
+                    `${dayjs(selectedTimesheet.clockIn).format('h:mm A')} – ${
+                      selectedTimesheet.clockOut
+                        ? dayjs(selectedTimesheet.clockOut).format('h:mm A')
+                        : 'Active'
+                    }`,
+                  ],
+                  ['Total hours', `${Number(selectedTimesheet.totalHours || 0).toFixed(1)} hrs`],
+                  ['Hourly rate', `$${Number(selectedTimesheet.hourlyRate || 0).toFixed(2)}`],
+                  ['Earnings', `$${Number(selectedTimesheet.totalPay || 0).toFixed(2)}`],
+                  selectedTimesheet.location?.address
+                    ? ['Location', selectedTimesheet.location.address]
+                    : null,
+                  formatPersonName(selectedTimesheet.approvedBy)
+                    ? ['Approved by', formatPersonName(selectedTimesheet.approvedBy)]
+                    : null,
+                  selectedTimesheet.approvedAt
+                    ? ['Approved at', dayjs(selectedTimesheet.approvedAt).format('MMM D, YYYY h:mm A')]
+                    : null,
+                  activityCompliance?.progressNoteCount != null
+                    ? [
+                      'Progress notes',
+                      `${activityCompliance.submittedProgressNoteCount || 0} locked / ${activityCompliance.progressNoteCount} total`,
+                    ]
+                    : null,
+                ]}
+              />
+            </DrawerSection>
+
             {selectedTimesheet.breaks?.length > 0 ? (
-              <section className="md:col-span-2">
-                <h3 className="text-body-md font-semibold text-fg-primary">
-                  Breaks ({selectedTimesheet.breaks.length})
-                </h3>
+              <DrawerSection
+                title="Breaks"
+                hint={`${selectedTimesheet.breaks.length} recorded`}
+              >
                 <ul className="mt-3 flex flex-col gap-2">
                   {selectedTimesheet.breaks.map((breakItem, index) => (
                     <li
-                      key={index}
+                      key={breakItem._id || index}
                       className="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border-default px-3 py-2"
                     >
                       <div>
                         <p className="text-body-sm text-fg-primary">
-                          {dayjs(breakItem.startTime).format('h:mm A')} –{' '}
-                          {dayjs(breakItem.endTime).format('h:mm A')}
+                          {dayjs(breakItem.startTime || breakItem.startAt).format('h:mm A')} –{' '}
+                          {dayjs(breakItem.endTime || breakItem.endAt).format('h:mm A')}
                         </p>
                         {breakItem.reason ? (
                           <p className="text-body-sm text-fg-secondary">{breakItem.reason}</p>
                         ) : null}
                       </div>
-                      <Badge variant="gray" size="lg" fill="outline">
-                        {breakItem.duration} min
-                      </Badge>
+                      <div className="flex items-center gap-2">
+                        <Badge variant="gray" size="lg" fill="outline">
+                          {breakItem.duration != null ? `${breakItem.duration} min` : 'Break'}
+                        </Badge>
+                        {selectedTimesheet.status === 'draft' && breakItem._id ? (
+                          <Button
+                            type="button"
+                            variant="tertiary"
+                            size="sm"
+                            className="cursor-pointer text-fg-error hover:bg-bg-error-subtle"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              handleRemoveBreak(breakItem._id);
+                            }}
+                          >
+                            Remove
+                          </Button>
+                        ) : null}
+                      </div>
                     </li>
                   ))}
                 </ul>
-              </section>
+              </DrawerSection>
             ) : null}
+
             {selectedTimesheet.notes ? (
-              <section className="md:col-span-2 rounded-sm border border-border-default p-4">
-                <h3 className="text-body-md font-semibold text-fg-primary">Notes</h3>
+              <DrawerSection title="Worker notes">
                 <div
-                  className="mt-2 max-w-3xl text-body-sm text-fg-primary [&_a]:text-fg-brand [&_li]:mt-1 [&_ol]:mt-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mt-2 [&_p:first-child]:mt-0 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-5"
+                  className="text-body-sm text-fg-primary [&_a]:text-fg-brand [&_li]:mt-1 [&_ol]:mt-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:mt-2 [&_p:first-child]:mt-0 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-5"
                   dangerouslySetInnerHTML={{ __html: sanitizeNotesHtml(selectedTimesheet.notes) }}
                 />
-              </section>
+              </DrawerSection>
             ) : null}
+
+            <div ref={activitySectionRef} className="scroll-mt-4">
+              <DrawerSection
+                title="Activity history"
+                actions={(
+                  <Button
+                    type="button"
+                    variant="tertiary"
+                    size="sm"
+                    className="cursor-pointer"
+                    disabled={activityLoading}
+                    onClick={() => {
+                      activityFetchedForRef.current = null;
+                      fetchTimesheetActivity(selectedTimesheet._id);
+                    }}
+                  >
+                    {activityLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <History className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    Refresh
+                  </Button>
+                )}
+              >
+                {activityLoading && activityLogs.length === 0 ? (
+                  <p className="text-body-sm text-fg-secondary">Loading activity…</p>
+                ) : (
+                  <TimesheetandNoteAuditLog
+                    auditLogs={activityLogs}
+                    emptyLabel="No timesheet or progress-note activity recorded yet."
+                  />
+                )}
+              </DrawerSection>
+            </div>
           </div>
         ) : null}
-      </FormDialog>
+      </FormDrawer>
     </>
   );
 };

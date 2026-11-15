@@ -63,12 +63,13 @@ const ClientDashboard = () => {
     return 0;
   }, [profileResp]);
 
-  const isProfileComplete = progressPercentage === 100;
+  const basicInfoDone = Boolean(profileResp?.profileCompleteness?.completedSteps?.basicInformation);
+  // One-step client onboarding: basic information alone finishes setup.
+  const isOnboardingComplete = basicInfoDone || progressPercentage === 100;
   const profileStatus = profileResp?.status || 'draft';
   const isUnderVerification = profileStatus === 'submitted';
   const isVerified = profileStatus === 'verified' || profileStatus === 'active';
   const currentStatus = statusConfig[profileStatus] || statusConfig.draft;
-  const basicInfoDone = Boolean(profileResp?.profileCompleteness?.completedSteps?.basicInformation);
 
   const quickStats = useMemo(() => {
     const engagement = profileResp?.engagementMetrics || {};
@@ -156,10 +157,12 @@ const ClientDashboard = () => {
 
   const pendingCount = upcomingTasks.filter((task) => task.status !== 'completed').length;
 
-  const welcomeCopy = isProfileComplete
+  const welcomeCopy = isOnboardingComplete
     ? (isVerified
       ? 'Your profile is verified and ready for service matching.'
-      : 'Your profile is under admin verification.')
+      : isUnderVerification
+        ? 'Your profile is under admin verification.'
+        : currentStatus.message)
     : 'Finish basic information to complete onboarding.';
 
   return (
@@ -192,7 +195,7 @@ const ClientDashboard = () => {
                 </Badge>
               </header>
 
-              {!isProfileComplete ? (
+              {!isOnboardingComplete ? (
                 <section
                   aria-labelledby="client-onboarding-heading"
                   className="rounded-sm border border-border-default bg-bg-elevated px-4 py-5 sm:px-5"
@@ -201,30 +204,8 @@ const ClientDashboard = () => {
                     Complete your profile setup
                   </h2>
                   <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary">
-                    You are almost there. Complete basic information to finish onboarding.
+                    One required step: basic information (account type and service address). Care preferences and documents are optional.
                   </p>
-
-                  <div className="mt-5">
-                    <div className="mb-2 flex items-center justify-between gap-3">
-                      <p className="text-body-sm text-fg-secondary">Overall progress</p>
-                      <p className="text-body-sm font-medium tabular-nums text-fg-primary">
-                        {progressPercentage}%
-                      </p>
-                    </div>
-                    <div
-                      className="h-2 overflow-hidden rounded-sm bg-bg-secondary"
-                      role="progressbar"
-                      aria-valuenow={progressPercentage}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label="Profile completion"
-                    >
-                      <div
-                        className="h-full rounded-sm bg-bg-brand-solid transition-[width] duration-300"
-                        style={{ width: `${progressPercentage}%` }}
-                      />
-                    </div>
-                  </div>
 
                   <div className="mt-5 flex items-center gap-3 border-t border-border-default pt-5">
                     {basicInfoDone ? (
@@ -268,28 +249,6 @@ const ClientDashboard = () => {
                     </Badge>
                   </div>
 
-                  <div className="mt-5">
-                    <div className="mb-2 flex items-center justify-between gap-3">
-                      <p className="text-body-sm text-fg-secondary">Profile completion</p>
-                      <p className="text-body-sm font-medium tabular-nums text-fg-primary">
-                        {progressPercentage}%
-                      </p>
-                    </div>
-                    <div
-                      className="h-2 overflow-hidden rounded-sm bg-bg-secondary"
-                      role="progressbar"
-                      aria-valuenow={progressPercentage}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                      aria-label="Profile completion"
-                    >
-                      <div
-                        className="h-full rounded-sm bg-bg-brand-solid transition-[width] duration-300"
-                        style={{ width: `${progressPercentage}%` }}
-                      />
-                    </div>
-                  </div>
-
                   {isUnderVerification && !isVerified ? (
                     <p className="mt-4 rounded-sm border border-border-default bg-bg-secondary px-4 py-3 text-body-sm text-fg-secondary">
                       Admin review usually takes 1–3 business days. You will get a notification when verification is complete.
@@ -301,7 +260,7 @@ const ClientDashboard = () => {
                       type="button"
                       variant={isVerified ? 'primary' : 'secondary'}
                       trailingIcon={isVerified ? <ArrowRight aria-hidden="true" /> : undefined}
-                      onClick={() => navigate('/client-onboarding')}
+                      onClick={() => navigate(isVerified ? '/client/profile' : '/client/profile')}
                     >
                       {isVerified ? 'Update profile' : 'View profile'}
                     </Button>
@@ -379,6 +338,7 @@ const ClientDashboard = () => {
                       variant="secondary"
                       className="w-full justify-start"
                       leadingIcon={<UserRound aria-hidden="true" />}
+                      onClick={() => navigate('/client/workforce/requests')}
                     >
                       Find support worker
                     </Button>
@@ -387,6 +347,7 @@ const ClientDashboard = () => {
                       variant="secondary"
                       className="w-full justify-start"
                       leadingIcon={<Calendar aria-hidden="true" />}
+                      onClick={() => navigate('/client/workforce/sessions')}
                     >
                       Schedule session
                     </Button>

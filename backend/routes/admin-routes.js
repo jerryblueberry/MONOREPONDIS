@@ -4,6 +4,7 @@ const adminDashboardController = require('../controllers/admin-dashboardData-con
 const authMiddleware = require('../middlewares/authMiddleware');
 const adminClientManagementController = require('../controllers/client-controllers/admin-client-management');
 const adminUsersController = require('../controllers/admin-users-controller');
+const adminCareRecordAuditController = require('../controllers/admin-care-record-audit-controller');
 const router = express.Router();
 
 router.use(authMiddleware.protect);
@@ -46,6 +47,11 @@ router.get('/clients', authMiddleware.restrictTo('admin'), adminClientManagement
 router.get('/clients/export', authMiddleware.restrictTo('admin'), adminClientManagementController.exportClients);
 router.get('/client/:id', authMiddleware.restrictTo('admin'), adminClientManagementController.getClientById);
 router.patch('/client/:id', authMiddleware.restrictTo('admin'), adminClientManagementController.updateClientById);
+router.patch(
+  '/client/:id/documents/:documentId/verify',
+  authMiddleware.restrictTo('admin'),
+  adminClientManagementController.verifyClientDocument,
+);
 router.delete('/client/:id', authMiddleware.restrictTo('admin'), adminClientManagementController.deleteClientById);
 
 // Reactivate soft-deleted client profile and user account
@@ -53,5 +59,12 @@ router.post('/client/:id/reactivate', authMiddleware.restrictTo('admin'), adminC
 
 // Bulk status update for multiple clients
 router.post('/clients/bulk-update-status', authMiddleware.restrictTo('admin'), adminClientManagementController.bulkUpdateClientStatus);
+
+// Care-record compliance audit (timesheets + progress notes)
+router.get(
+  '/care-records/audit-logs',
+  authMiddleware.restrictTo('admin'),
+  adminCareRecordAuditController.listCareRecordAuditLogs
+);
 
 module.exports = router;

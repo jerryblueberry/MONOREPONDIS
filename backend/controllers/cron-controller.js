@@ -1152,6 +1152,23 @@ const getSystemStatus = asyncHandler(async (req, res) => {
     }
   });
 
+const runCareRecordReminders = asyncHandler(async (req, res) => {
+  const cronSecret = process.env.CRON_SECRET || 'your-secure-cron-secret';
+  const authHeader = req.headers.authorization;
+  if (!authHeader || authHeader !== `Bearer ${cronSecret}`) {
+    throw new AppError('Unauthorized access - Invalid or missing authentication token', 401);
+  }
+  const reminder = require('../services/careRecordReminderService');
+  const incident = require('../services/incidentEscalationService');
+  const missingNotes = await reminder.runMissingNoteReminders();
+  const incidents = await incident.runIncidentSlaSweep();
+  res.json({
+    success: true,
+    message: 'Care-record reminder sweep completed',
+    data: { missingNotes, incidents },
+  });
+});
+
 module.exports = {
   updateCertificateStatuses,
   cleanupNotifications,
@@ -1162,5 +1179,6 @@ module.exports = {
   getOtherCertificationsStats,
   updateOtherCertifications,
   getExpiringCertificates,
-  getSystemStatus
+  getSystemStatus,
+  runCareRecordReminders,
 };

@@ -84,19 +84,18 @@ exports.getClientProfile = async (req, res, next) => {
       userAgent: req.get('user-agent'),
     });
 
-    // Fetch profile with deletion check
-    const profile = await ClientProfile.findOne({ user: userId })
-      .select('+isDeleted +deletedAt +deletedBy')
-      .lean();
+    // Fetch profile with deletion check (document, so we can refresh stale completeness)
+    const profileDoc = await ClientProfile.findOne({ user: userId })
+      .select('+isDeleted +deletedAt +deletedBy');
 
     // If no profile exists, return null (first-time user)
-    if (!profile) {
+    if (!profileDoc) {
       onboardingLogger.info('GET /api/client/profile - No profile found (new user)', {
         userId,
         isNewUser: true,
       });
-      
-      return res.status(200).json({ 
+
+      return res.status(200).json({
         profile: null,
         message: 'No profile found. Please complete your onboarding.',
         isNewUser: true
@@ -104,21 +103,42 @@ exports.getClientProfile = async (req, res, next) => {
     }
 
     // Check if profile is deleted
-    if (profile.isDeleted) {
+    if (profileDoc.isDeleted) {
       onboardingLogger.warn('GET /api/client/profile - Profile deleted', {
         userId,
-        profileId: profile._id,
-        deletedAt: profile.deletedAt,
-        deletedBy: profile.deletedBy,
+        profileId: profileDoc._id,
+        deletedAt: profileDoc.deletedAt,
+        deletedBy: profileDoc.deletedBy,
       });
       
       return res.status(403).json({
         status: 'error',
         message: 'Your profile has been deactivated. Please contact support for assistance.',
         code: 'PROFILE_DELETED',
-        deletedAt: profile.deletedAt
+        deletedAt: profileDoc.deletedAt
       });
     }
+
+    // One-step onboarding: basic info = 100%. Refresh stored % if an older weight left it at 60/80.
+    const adminOverride =
+      profileDoc.profileCompleteness?.adminSetPercentage !== undefined &&
+      profileDoc.profileCompleteness?.adminSetPercentage !== null;
+    if (!adminOverride) {
+      const previousPct = profileDoc.profileCompleteness?.percentage;
+      profileDoc.recalculateCompleteness();
+      const nextPct = profileDoc.profileCompleteness?.percentage;
+      if (previousPct !== nextPct) {
+        await profileDoc.save({ validateBeforeSave: false });
+        onboardingLogger.info('GET /api/client/profile - Completeness refreshed', {
+          userId,
+          profileId: profileDoc._id,
+          from: previousPct,
+          to: nextPct,
+        });
+      }
+    }
+
+    const profile = profileDoc.toObject({ virtuals: true });
 
     const duration = Date.now() - startTime;
     onboardingLogger.info('GET /api/client/profile - Success', {
@@ -127,6 +147,7 @@ exports.getClientProfile = async (req, res, next) => {
       status: profile.status,
       accountType: profile.accountType,
       completeness: profile.profileCompleteness?.percentage || 0,
+      basicInformation: profile.profileCompleteness?.completedSteps?.basicInformation === true,
       duration: `${duration}ms`,
     });
 

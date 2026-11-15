@@ -132,6 +132,65 @@ exports.logAccountChange = async ({
 };
 
 /**
+ * Log certification verification / expiry status changes (admin or system).
+ */
+exports.logCertStatusChange = async ({
+  userId,
+  profileId,
+  certId,
+  fromStatus,
+  toStatus,
+  actorId = null,
+  meta = {},
+}) => {
+  return safeCreate({
+    entityType: 'WorkerProfile',
+    entityId: profileId,
+    subjectUserId: userId,
+    action: 'status_changed',
+    description: `Certification ${certId}: ${fromStatus} → ${toStatus}`,
+    changes: {
+      source: 'certification',
+      certId,
+      fromStatus,
+      toStatus,
+      ...meta,
+      timestamp: new Date(),
+    },
+    createdBy: actorId || userId,
+  });
+};
+
+/**
+ * Log match invite / shortlist actions from client talent pool.
+ */
+exports.logMatchInvite = async ({
+  clientUserId,
+  workerProfileId,
+  workerUserId = null,
+  jobId = null,
+  action = 'invited',
+  meta = {},
+}) => {
+  return safeCreate({
+    entityType: 'WorkerProfile',
+    entityId: workerProfileId,
+    subjectUserId: workerUserId,
+    action: action === 'invited' ? 'submitted' : 'updated',
+    description: `Match ${action}${jobId ? ` for job ${jobId}` : ''}`,
+    changes: {
+      source: 'matching',
+      clientUserId,
+      jobId,
+      action,
+      ...meta,
+      timestamp: new Date(),
+    },
+    createdBy: clientUserId,
+  });
+};
+
+/**
  * Paginated activity for a user (onboarding + profile + account events).
  */
 exports.getActivityForUser = async (userId, options = {}) => {
@@ -144,6 +203,7 @@ exports.getActivityForUser = async (userId, options = {}) => {
       { subjectUserId: userId },
       { entityType: 'User', entityId: userId },
       { createdBy: userId, entityType: 'WorkerProfile' },
+      { createdBy: userId, entityType: 'ClientProfile' },
     ],
   };
 

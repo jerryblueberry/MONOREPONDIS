@@ -23,6 +23,9 @@ const ProgressBar = ({
   const normalizedStep = Math.min(Math.max(1, currentStep), totalSteps);
 
   const completionPercentage = useMemo(() => {
+    if (totalSteps <= 1) {
+      return completedSteps.includes(1) || completedSteps.length >= 1 ? 100 : 0;
+    }
     if (completedSteps.length === 0) {
       return ((normalizedStep - 1) / (totalSteps - 1)) * 100;
     }
@@ -31,9 +34,12 @@ const ProgressBar = ({
   }, [completedSteps, normalizedStep, totalSteps]);
 
   const progressPercentage = useMemo(() => {
+    if (totalSteps <= 1) {
+      return completedSteps.includes(1) || completedSteps.length >= 1 ? 100 : ((normalizedStep >= 1) ? 50 : 0);
+    }
     if (completedSteps.length === totalSteps) return 100;
     return ((normalizedStep - 1) / (totalSteps - 1)) * 100;
-  }, [normalizedStep, totalSteps, completedSteps.length]);
+  }, [normalizedStep, totalSteps, completedSteps.length, completedSteps]);
 
   const stepsData = Array.from({ length: totalSteps }).map((_, index) => {
     const stepNumber = index + 1;

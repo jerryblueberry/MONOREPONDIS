@@ -130,6 +130,39 @@ const AccountAccessPanel = ({
             disabled={pending}
             onClick={() => mutation.mutate({ isVerified: !account.isVerified })}
           />
+          {account.role === 'admin' ? (
+            <AccessRow
+              label="Force-approve timesheets"
+              status={
+                Array.isArray(account.permissions) && account.permissions.includes('timesheet:forceApprove')
+                  ? 'Enabled'
+                  : 'Off'
+              }
+              statusVariant={
+                Array.isArray(account.permissions) && account.permissions.includes('timesheet:forceApprove')
+                  ? 'warning'
+                  : 'gray'
+              }
+              helper="Allows approving a timesheet without a locked progress note when a written reason is provided. Prefer fixing the note first."
+              actionLabel={
+                Array.isArray(account.permissions) && account.permissions.includes('timesheet:forceApprove')
+                  ? 'Revoke permission'
+                  : 'Grant permission'
+              }
+              destructive={
+                Array.isArray(account.permissions) && account.permissions.includes('timesheet:forceApprove')
+              }
+              disabled={pending}
+              onClick={() => {
+                const current = Array.isArray(account.permissions) ? account.permissions : [];
+                const has = current.includes('timesheet:forceApprove');
+                const next = has
+                  ? current.filter((p) => p !== 'timesheet:forceApprove')
+                  : [...current, 'timesheet:forceApprove'];
+                mutation.mutate({ permissions: next });
+              }}
+            />
+          ) : null}
         </ul>
 
         {isSelf ? (

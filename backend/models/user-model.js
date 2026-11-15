@@ -62,6 +62,14 @@ const userSchema = new mongoose.Schema({
     enum: ['worker', 'employer', 'admin', 'client'],
     default: 'worker'
   },
+  /**
+   * Fine-grained admin capabilities (e.g. timesheet:forceApprove).
+   * Checked by careRecordAccess.canForceApproveTimesheet alongside env fallback.
+   */
+  permissions: {
+    type: [String],
+    default: [],
+  },
   isVerified: { 
     type: Boolean, 
     default: false

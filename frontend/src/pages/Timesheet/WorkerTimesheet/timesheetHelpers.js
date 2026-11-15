@@ -124,6 +124,7 @@ export const getStatusBadgeVariant = (status) => {
       return 'success';
     case 'submitted':
     case 'pending_review':
+    case 'returned':
       return 'warning';
     case 'rejected':
       return 'error';
@@ -137,6 +138,7 @@ export const getStatusBadgeVariant = (status) => {
 export const formatStatusLabel = (status) => {
   const s = (status || 'draft').toLowerCase();
   if (s === 'pending_review') return 'Pending review';
+  if (s === 'returned') return 'Returned';
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
@@ -170,6 +172,7 @@ export const STATUS_FILTER_OPTIONS = [
   { value: 'draft', label: 'Draft' },
   { value: 'submitted', label: 'Submitted' },
   { value: 'pending_review', label: 'Pending review' },
+  { value: 'returned', label: 'Returned' },
   { value: 'approved', label: 'Approved' },
   { value: 'rejected', label: 'Rejected' },
 ];

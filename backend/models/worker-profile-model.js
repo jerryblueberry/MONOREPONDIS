@@ -40,7 +40,8 @@ const workerProfileSchema = new mongoose.Schema(
     expectedHourlyRate: {
       type: Number,
       required: true,
-      min: [0, 'Hourly rate cannot be negative'],
+      min: [20, 'Hourly rate must be at least $20'],
+      max: [100, 'Hourly rate cannot exceed $100'],
     },
 
     languages: [
@@ -83,12 +84,26 @@ const workerProfileSchema = new mongoose.Schema(
       //   },
       // ],
       kmWillingToTravel:{
-        type:Number
+        type:Number,
+        min: 1,
+        max: 100,
       },
       suburb:{
-        type:String
+        type:String,
+        trim: true,
       },
-    
+      // Geo point for radius matching (optional until geocoded)
+      location: {
+        type: {
+          type: String,
+          enum: ['Point'],
+          default: 'Point',
+        },
+        coordinates: {
+          type: [Number], // [lng, lat]
+          default: undefined,
+        },
+      },
       customTimeSlots: [
         {
           dayOfWeek: {
@@ -108,7 +123,24 @@ const workerProfileSchema = new mongoose.Schema(
           _id: false,
         },
       ],
-      // notes: String,
+      holidaySelections: [
+        {
+          holidayId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'UpcomingHoliday',
+          },
+          selected: {
+            type: Boolean,
+            default: false,
+          },
+          note: {
+            type: String,
+            trim: true,
+            default: '',
+          },
+          _id: false,
+        },
+      ],
     },
 
     residencyStatus: {
@@ -730,6 +762,14 @@ const workerProfileSchema = new mongoose.Schema(
           type: Boolean,
           default: false,
         },
+        // invited → pending → verified | declined
+        status: {
+          type: String,
+          enum: ['invited', 'pending', 'verified', 'declined'],
+          default: 'pending',
+        },
+        invitedAt: Date,
+        verifiedAt: Date,
       },
     ],
 
@@ -807,6 +847,53 @@ const workerProfileSchema = new mongoose.Schema(
     lastActiveDate: {
       type: Date,
       default: Date.now,
+    },
+
+    onboardingComplete: {
+      type: Boolean,
+      default: false,
+    },
+
+    // Denormalized searchable blob for $text
+    searchText: {
+      type: String,
+      default: '',
+    },
+
+    /**
+     * Denormalized match signals — rebuilt on save from onboarding fields.
+     * Consumed by client matching + job scoring (not ad-hoc User shapes).
+     */
+    matchIndex: {
+      skillTags: [String],
+      languages: [
+        {
+          language: String,
+          proficiency: String,
+          _id: false,
+        },
+      ],
+      rateMin: Number,
+      rateMax: Number,
+      expectedHourlyRate: Number,
+      suburb: String,
+      kmWillingToTravel: Number,
+      availableDays: [String],
+      slotCount: { type: Number, default: 0 },
+      yearsExperience: { type: Number, default: 0 },
+      hasNdisScreening: { type: Boolean, default: false },
+      hasPoliceCheck: { type: Boolean, default: false },
+      hasWwcc: { type: Boolean, default: false },
+      screeningExpiry: Date,
+      policeCheckExpiry: Date,
+      wwccExpiry: Date,
+      canLiftPatients: { type: Boolean, default: null },
+      covidVaccinated: { type: Boolean, default: null },
+      fluVaccinated: { type: Boolean, default: null },
+      referencesVerifiedCount: { type: Number, default: 0 },
+      referencesSubmittedCount: { type: Number, default: 0 },
+      matchabilityScore: { type: Number, default: 0, min: 0, max: 100 },
+      updatedAt: Date,
     },
   },
   {
@@ -1046,10 +1133,16 @@ function isHealthInformationComplete(healthInfo) {
 }
 
 const COMPLETENESS_SECTION_COUNT = 6;
+const {
+  hasMandatoryCertifications,
+  hasOverlappingSlots,
+  buildMatchIndex,
+} = require('../services/worker-profile/matchIndexService');
 
 // Helper function to calculate profile completeness.
 // Six equal sections: profile, work history, references, availability, certifications, health.
-function calculateProfileCompleteness(profile) {
+// Pass options.certificationsComplete when already resolved (async mandatory check).
+function calculateProfileCompleteness(profile, options = {}) {
   const completedSections = {
     basicInfo: false,
     workHistory: false,
@@ -1067,7 +1160,8 @@ function calculateProfileCompleteness(profile) {
   if (
     profile.expectedHourlyRate !== null &&
     profile.expectedHourlyRate !== undefined &&
-    profile.expectedHourlyRate >= 0 &&
+    profile.expectedHourlyRate >= 20 &&
+    profile.expectedHourlyRate <= 100 &&
     profile.languages &&
     profile.languages.length > 0 &&
     hasCV
@@ -1075,18 +1169,22 @@ function calculateProfileCompleteness(profile) {
     completedSections.basicInfo = true;
   }
 
+  const slots = profile.availability?.customTimeSlots || [];
   if (
     profile.availability &&
-    profile.availability.customTimeSlots &&
-    profile.availability.customTimeSlots.length > 0 &&
+    slots.length > 0 &&
     profile.availability.suburb &&
-    profile.availability.kmWillingToTravel
+    profile.availability.kmWillingToTravel >= 1 &&
+    !hasOverlappingSlots(slots)
   ) {
     completedSections.availability = true;
   }
 
-  if (profile.certifications && profile.certifications.length > 0) {
-    completedSections.certifications = true;
+  if (typeof options.certificationsComplete === 'boolean') {
+    completedSections.certifications = options.certificationsComplete;
+  } else if (profile.certifications && profile.certifications.length > 0 && profile.residencyStatus) {
+    // Sync fallback — prefer async calculateProfileCompletenessAsync on save paths
+    completedSections.certifications = profile.certifications.length > 0 && !!profile.residencyStatus;
   }
 
   if (isHealthInformationComplete(profile.healthInformation)) {
@@ -1105,6 +1203,11 @@ function calculateProfileCompleteness(profile) {
   const percentage = Math.round((completedCount / COMPLETENESS_SECTION_COUNT) * 100);
 
   return { percentage, completedSections };
+}
+
+async function calculateProfileCompletenessAsync(profile) {
+  const certificationsComplete = await hasMandatoryCertifications(profile);
+  return calculateProfileCompleteness(profile, { certificationsComplete });
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1170,21 +1273,25 @@ workerProfileSchema.pre('save', function (next) {
   next();
 });
 
-// Pre-save middleware to calculate profile completeness
-workerProfileSchema.pre('save', function (next) {
-  const { percentage, completedSections } = calculateProfileCompleteness(this);
+// Pre-save: completeness + match index (async mandatory cert check)
+workerProfileSchema.pre('save', async function (next) {
+  try {
+    if (this.availability?.customTimeSlots?.length && hasOverlappingSlots(this.availability.customTimeSlots)) {
+      return next(new Error('Availability time slots cannot overlap on the same day'));
+    }
 
-  this.profileCompleteness.percentage = percentage;
-  this.profileCompleteness.completedSections = completedSections;
+    const { percentage, completedSections } = await calculateProfileCompletenessAsync(this);
+    this.profileCompleteness.percentage = percentage;
+    this.profileCompleteness.completedSections = completedSections;
+    this.lastActiveDate = new Date();
 
-  // Update last active date
-  this.lastActiveDate = new Date();
+    this.matchIndex = await buildMatchIndex(this);
+    this.markModified('matchIndex');
 
-  // if (this.references && this.references.length !== 2) {
-  //   return next(new Error('Exactly two references are required'));
-  // }
-
-  next();
+    next();
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Pre-save middleware for work history validation
@@ -1484,15 +1591,16 @@ workerProfileSchema.pre('findOneAndUpdate', async function (next) {
       }
     }
 
-    // Calculate profile completeness for updates
+    // Calculate profile completeness + match index for updates
     if (update.$set) {
       const updatedProfile = { ...docToUpdate.toObject(), ...update.$set };
       const { percentage, completedSections } =
-        calculateProfileCompleteness(updatedProfile);
+        await calculateProfileCompletenessAsync(updatedProfile);
 
       update.$set['profileCompleteness.percentage'] = percentage;
       update.$set['profileCompleteness.completedSections'] = completedSections;
       update.$set.lastActiveDate = new Date();
+      update.$set.matchIndex = await buildMatchIndex(updatedProfile);
     }
 
     next();
@@ -1502,10 +1610,11 @@ workerProfileSchema.pre('findOneAndUpdate', async function (next) {
 });
 
 // Instance method to recalculate profile completeness
-workerProfileSchema.methods.recalculateCompleteness = function () {
-  const { percentage, completedSections } = calculateProfileCompleteness(this);
+workerProfileSchema.methods.recalculateCompleteness = async function () {
+  const { percentage, completedSections } = await calculateProfileCompletenessAsync(this);
   this.profileCompleteness.percentage = percentage;
   this.profileCompleteness.completedSections = completedSections;
+  this.matchIndex = await buildMatchIndex(this);
   return this;
 };
 
@@ -1552,8 +1661,17 @@ workerProfileSchema.statics.calculateProfileCompleteness = function calculate(pr
   return calculateProfileCompleteness(profile);
 };
 
+workerProfileSchema.statics.calculateProfileCompletenessAsync = function calculateAsync(profile) {
+  return calculateProfileCompletenessAsync(profile);
+};
+
 workerProfileSchema.statics.generateSearchText = function searchText(profile) {
   return generateSearchText(profile);
 };
+
+workerProfileSchema.index({ 'matchIndex.hasNdisScreening': 1 });
+workerProfileSchema.index({ 'matchIndex.suburb': 1, 'matchIndex.expectedHourlyRate': 1 });
+workerProfileSchema.index({ 'matchIndex.matchabilityScore': -1 });
+workerProfileSchema.index({ 'availability.location': '2dsphere' }, { sparse: true });
 
 module.exports = mongoose.model('WorkerProfile', workerProfileSchema);

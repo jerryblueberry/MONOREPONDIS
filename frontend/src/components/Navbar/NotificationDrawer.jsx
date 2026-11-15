@@ -1,10 +1,17 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Bell, X } from 'lucide-react';
 import { notificationAPI } from '../../api/notifications';
-import { notificationKeys, useUnreadCount } from '../../hooks/useNotifications';
+import {
+  notificationKeys,
+  useMarkAllAsRead,
+  useMarkAsRead,
+  useUnreadCount,
+} from '../../hooks/useNotifications';
+import { useAuth } from '../../context/AuthContext';
+import { getNotificationDeepLink } from '../../pages/WorkerNotifications/notificationDeepLink';
 
 const PAGE_SIZE = 15;
 
@@ -23,7 +30,7 @@ const timeAgo = (value) => {
 
 const NotificationDrawer = () => {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const { user } = useAuth();
   const titleId = useId();
   const closeRef = useRef(null);
   const listRef = useRef(null);
@@ -32,12 +39,20 @@ const NotificationDrawer = () => {
   const [session, setSession] = useState(0);
   const [actionError, setActionError] = useState('');
 
-  // Sidebar owns the poll interval; this only reads the shared cache.
+  // Navbar owns the unread poll for every role (admin/client/worker).
+  // Longer stale + poll interval cuts idle API chatter (was ~300–650ms each minute).
   const unreadQuery = useUnreadCount({
-    refetchInterval: false,
+    enabled: Boolean(user),
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
     refetchOnMount: false,
+    staleTime: 60_000,
   });
   const unreadCount = unreadQuery.data?.data?.unreadCount || 0;
+  const badgeLabel = unreadCount > 99 ? '99+' : String(unreadCount);
+
+  const markAsRead = useMarkAsRead();
+  const markAllAsRead = useMarkAllAsRead();
 
   const listQuery = useInfiniteQuery({
     queryKey: [...notificationKeys.lists(), 'drawer', session],
@@ -46,14 +61,14 @@ const NotificationDrawer = () => {
       cursor: pageParam,
       limit: PAGE_SIZE,
       sortBy: 'createdAt',
-      sortOrder: 'desc'
+      sortOrder: 'desc',
     }),
     initialPageParam: undefined,
     getNextPageParam: (lastPage) => lastPage?.data?.pagination?.nextCursor || undefined,
     enabled: open,
     staleTime: Infinity,
     gcTime: 0,
-    refetchOnWindowFocus: false
+    refetchOnWindowFocus: false,
   });
 
   const notifications = listQuery.data?.pages.flatMap((page) => page?.data?.notifications || []) || [];
@@ -82,70 +97,20 @@ const NotificationDrawer = () => {
     return () => observer.disconnect();
   }, [open, listQuery.hasNextPage, listQuery.isFetchingNextPage, listQuery.fetchNextPage, notifications.length]);
 
-  const setUnread = (count) => {
-    queryClient.setQueryData(notificationKeys.unreadCount(), (current) => ({
-      ...(current || { status: 'success' }),
-      data: {
-        ...(current?.data || {}),
-        unreadCount: Math.max(0, count)
-      }
-    }));
-  };
-
-  const markRead = async (notification) => {
+  const handleMarkRead = (notification) => {
     if (!notification || notification.read) return;
     setActionError('');
-    const previous = unreadCount;
-    queryClient.setQueryData([...notificationKeys.lists(), 'drawer', session], (current) => {
-      if (!current) return current;
-      return {
-        ...current,
-        pages: current.pages.map((page) => ({
-          ...page,
-          data: {
-            ...page.data,
-            notifications: (page.data?.notifications || []).map((item) => (
-              item._id === notification._id ? { ...item, read: true } : item
-            ))
-          }
-        }))
-      };
+    markAsRead.mutate(notification, {
+      onError: () => setActionError('That notification could not be marked as read. Try again.'),
     });
-    setUnread(previous - 1);
-    try {
-      await notificationAPI.markAsRead(notification._id);
-    } catch (error) {
-      setUnread(previous);
-      setActionError('That notification could not be marked as read. Try again.');
-      listQuery.refetch();
-    }
   };
 
-  const markAllRead = async () => {
+  const handleMarkAllRead = () => {
     if (unreadCount < 1) return;
     setActionError('');
-    const previous = unreadCount;
-    queryClient.setQueryData([...notificationKeys.lists(), 'drawer', session], (current) => {
-      if (!current) return current;
-      return {
-        ...current,
-        pages: current.pages.map((page) => ({
-          ...page,
-          data: {
-            ...page.data,
-            notifications: (page.data?.notifications || []).map((item) => ({ ...item, read: true }))
-          }
-        }))
-      };
+    markAllAsRead.mutate(undefined, {
+      onError: () => setActionError('Notifications could not be marked as read. Try again.'),
     });
-    setUnread(0);
-    try {
-      await notificationAPI.markAllAsRead();
-    } catch (error) {
-      setUnread(previous);
-      setActionError('Notifications could not be marked as read. Try again.');
-      listQuery.refetch();
-    }
   };
 
   const openDrawer = () => {
@@ -180,8 +145,9 @@ const NotificationDrawer = () => {
             {unreadCount > 0 && (
               <button
                 type="button"
-                className="cursor-pointer rounded-sm px-2 py-1 text-body-sm font-medium text-fg-brand hover:bg-bg-brand-subtle focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
-                onClick={markAllRead}
+                className="cursor-pointer rounded-sm px-2 py-1 text-body-sm font-medium text-fg-brand hover:bg-bg-brand-subtle focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:opacity-60"
+                onClick={handleMarkAllRead}
+                disabled={markAllAsRead.isPending}
               >
                 Mark all read
               </button>
@@ -242,7 +208,14 @@ const NotificationDrawer = () => {
                     className={`flex w-full cursor-pointer items-start gap-3 rounded-sm px-3 py-3 text-left focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] ${
                       notification.read ? 'hover:bg-bg-secondary' : 'bg-bg-brand-subtle hover:bg-bg-secondary'
                     }`}
-                    onClick={() => markRead(notification)}
+                    onClick={() => {
+                      handleMarkRead(notification);
+                      const path = getNotificationDeepLink(notification, user?.role);
+                      if (path) {
+                        setOpen(false);
+                        navigate(path);
+                      }
+                    }}
                   >
                     <span
                       className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.read ? 'bg-border-strong' : 'bg-fg-brand'}`}
@@ -259,9 +232,6 @@ const NotificationDrawer = () => {
                       </span>
                       <span className="mt-1 line-clamp-2 block text-body-sm text-fg-secondary">
                         {notification.message}
-                      </span>
-                      <span className="mt-1 block text-body-sm text-fg-tertiary">
-                        {notification.read ? 'Read' : 'Unread'}
                       </span>
                     </span>
                   </button>
@@ -307,11 +277,11 @@ const NotificationDrawer = () => {
         onClick={() => (open ? setOpen(false) : openDrawer())}
       >
         <Bell className="h-5 w-5" aria-hidden="true" />
-        {unreadCount > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-bg-error-solid px-1 text-body-sm font-medium tabular-nums text-fg-on-error">
-            {unreadCount > 99 ? '99+' : unreadCount}
+        {unreadCount > 0 ? (
+          <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-bg-error-solid px-1 text-body-sm font-semibold leading-none tabular-nums text-fg-on-error">
+            {badgeLabel}
           </span>
-        )}
+        ) : null}
       </button>
       {drawer}
     </>

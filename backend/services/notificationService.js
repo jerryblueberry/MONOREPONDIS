@@ -2,9 +2,33 @@ const mongoose = require('mongoose');
 const Notification = require('../models/notification-model');
 const User = require('../models/user-model');
 const { logger } = require('../config/logger');
+// Note: do not require ClientProfile at module load — it imports this service (cycle).
 
 const SORT_FIELDS = new Set(['createdAt', 'priority']);
 const LIST_PROJECTION = '_id title message type read priority createdAt readAt relatedResource metadata';
+
+const VALID_NOTIFICATION_TYPES = Object.freeze([
+  'application-status',
+  'job-update',
+  'message',
+  'document-verification',
+  'system',
+  'payment',
+  'certificate-expiry',
+  'certificate-status',
+  'timesheet-update',
+  'progress-note-update',
+]);
+
+const VALID_RESOURCE_TYPES = Object.freeze([
+  'job',
+  'application',
+  'profile',
+  'message',
+  'payment',
+  'timesheet',
+  'progressNote',
+]);
 
 const toObjectId = (value) => {
   if (!value) return value;
@@ -99,27 +123,16 @@ class NotificationService {
         title,
         message,
         relatedResource = null,
-        priority = 'normal'
+        metadata = null,
       } = notificationData;
+      let { priority = 'normal' } = notificationData;
 
       // Validate required fields
       if (!recipientId || !type || !title || !message) {
         throw new Error('Missing required notification fields');
       }
 
-      // Validate notification type
-      const validTypes = [
-        'application-status', 
-        'job-update', 
-        'message', 
-        'document-verification', 
-        'system', 
-        'payment',
-        'certificate-expiry',
-        'certificate-status'
-      ];
-      
-      if (!validTypes.includes(type)) {
+      if (!VALID_NOTIFICATION_TYPES.includes(type)) {
         throw new Error(`Invalid notification type: ${type}`);
       }
 
@@ -129,10 +142,37 @@ class NotificationService {
         priority = 'normal'; // Default to normal if invalid
       }
 
+      let normalizedResource = null;
+      if (relatedResource?.resourceType || relatedResource?.resourceId) {
+        const resourceType = relatedResource.resourceType || null;
+        if (resourceType && !VALID_RESOURCE_TYPES.includes(resourceType)) {
+          throw new Error(`Invalid related resource type: ${resourceType}`);
+        }
+        normalizedResource = {
+          resourceType: resourceType || null,
+          resourceId: relatedResource.resourceId
+            ? toObjectId(relatedResource.resourceId)
+            : undefined,
+        };
+      }
+
       // Check if recipient exists
       const recipient = await User.findById(recipientId);
       if (!recipient) {
         throw new Error(`Recipient with ID ${recipientId} not found`);
+      }
+
+      // Honour client notification preferences (in-app + category + quiet hours)
+      if (recipient.role === 'client') {
+        const allowed = await this.shouldNotifyClient(recipientId, type);
+        if (!allowed) {
+          logger.info(`Notification suppressed by client prefs for ${recipientId}`, { type, title });
+          return {
+            success: true,
+            suppressed: true,
+            data: null,
+          };
+        }
       }
 
       // Create notification
@@ -141,8 +181,9 @@ class NotificationService {
         type,
         title,
         message,
-        relatedResource,
-        priority
+        relatedResource: normalizedResource,
+        priority,
+        metadata: metadata || undefined,
       });
 
       const savedNotification = await notification.save();
@@ -630,6 +671,156 @@ class NotificationService {
     } catch (error) {
       logger.error('Error creating client status notification:', error);
       throw error;
+    }
+  }
+
+  /**
+   * Verified admin user ids for care-record review fan-out.
+   */
+  static async listAdminRecipientIds() {
+    const admins = await User.find({ role: 'admin', isVerified: true })
+      .select('_id')
+      .lean();
+    return admins.map((row) => String(row._id));
+  }
+
+  /**
+   * Map notification type / care-record kind → preference gate.
+   * @param {string} typeOrKind
+   * @returns {'timesheet'|'progressNote'|'document'|'billing'|'matching'|'message'|'session'|null}
+   */
+  static preferenceKindFor(typeOrKind) {
+    const key = String(typeOrKind || '');
+    if (key === 'timesheet' || key === 'timesheet-update') return 'timesheet';
+    if (key === 'progressNote' || key === 'progress-note-update') return 'progressNote';
+    if (key === 'document-verification' || key === 'certificate-status' || key === 'certificate-expiry') {
+      return 'document';
+    }
+    if (key === 'payment') return 'billing';
+    if (key === 'job-update' || key === 'application-status') return 'matching';
+    if (key === 'message') return 'message';
+    if (key === 'system') return 'session';
+    return null;
+  }
+
+  static isInQuietHours(quietHours, now = new Date()) {
+    if (!quietHours?.enabled) return false;
+    const parseHm = (value, fallback) => {
+      const match = String(value || fallback).match(/^(\d{1,2}):(\d{2})$/);
+      if (!match) return null;
+      return Number(match[1]) * 60 + Number(match[2]);
+    };
+    const start = parseHm(quietHours.start, '21:00');
+    const end = parseHm(quietHours.end, '07:00');
+    if (start == null || end == null) return false;
+    const mins = now.getHours() * 60 + now.getMinutes();
+    if (start === end) return true;
+    if (start < end) return mins >= start && mins < end;
+    return mins >= start || mins < end;
+  }
+
+  /**
+   * Gate client in-app notifications via ClientProfile prefs.
+   * @param {string} clientUserId
+   * @param {string} eventKind - care-record kind or notification type
+   */
+  static async shouldNotifyClient(clientUserId, eventKind) {
+    if (!clientUserId || !mongoose.Types.ObjectId.isValid(String(clientUserId))) {
+      return false;
+    }
+    // Lazy require avoids ClientProfile ↔ NotificationService circular load
+    const ClientProfile = require('../models/client-profile-model');
+    const profile = await ClientProfile.findOne({ user: clientUserId })
+      .select('notificationPreferences')
+      .lean();
+    if (!profile) return true;
+
+    const prefs = profile.notificationPreferences || {};
+    if (prefs.inApp && prefs.inApp.enabled === false) return false;
+
+    const kind = this.preferenceKindFor(eventKind) || eventKind;
+    const emailPrefs = prefs.email || {};
+    if (kind === 'timesheet' && emailPrefs.timesheetUpdates === false) return false;
+    if (kind === 'progressNote' && emailPrefs.progressNoteUpdates === false) return false;
+    if (kind === 'document' && emailPrefs.documentAlerts === false) return false;
+    if (kind === 'billing' && emailPrefs.billingAlerts === false) return false;
+    if (kind === 'matching' && emailPrefs.matchingAlerts === false) return false;
+    if (kind === 'session' && emailPrefs.sessionReminders === false) return false;
+    // message: in-app master switch already applied above
+
+    if (this.isInQuietHours(prefs.quietHours) && kind !== 'message') {
+      // Allow urgent SMS paths elsewhere; suppress routine in-app during quiet hours
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Soft-fail fan-out for care-record lifecycle events.
+   * Never throws into the calling care-record transaction.
+   */
+  static async notifyCareRecordEvent({
+    recipients = [],
+    type,
+    title,
+    message,
+    resourceType,
+    resourceId,
+    action,
+    priority = 'normal',
+    adminId = null,
+    timesheetId = null,
+    excludeRecipientIds = [],
+  } = {}) {
+    try {
+      if (!type || !title || !message || !resourceType || !resourceId) {
+        logger.warn('notifyCareRecordEvent skipped: missing required fields', { type, action });
+        return { success: false, created: 0 };
+      }
+
+      const excluded = new Set(
+        (excludeRecipientIds || []).map((id) => String(id)).filter(Boolean),
+      );
+      const uniqueRecipients = [...new Set(
+        (recipients || []).map((id) => String(id)).filter((id) => id && !excluded.has(id)),
+      )];
+
+      if (!uniqueRecipients.length) {
+        return { success: true, created: 0 };
+      }
+
+      const payload = uniqueRecipients.map((recipientId) => ({
+        recipientId,
+        type,
+        title,
+        message,
+        priority,
+        relatedResource: {
+          resourceType,
+          resourceId,
+        },
+        metadata: {
+          source: 'system',
+          action: action || undefined,
+          adminId: adminId || undefined,
+          timesheetId: timesheetId || undefined,
+        },
+      }));
+
+      const result = await this.createBulkNotifications(payload);
+      return {
+        success: result.success,
+        created: result.successful || 0,
+        failed: result.failed || 0,
+      };
+    } catch (error) {
+      logger.error('notifyCareRecordEvent failed (soft)', {
+        error: error.message,
+        type,
+        action,
+        resourceId: String(resourceId || ''),
+      });
+      return { success: false, created: 0, error: error.message };
     }
   }
 }

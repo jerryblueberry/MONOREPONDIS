@@ -16,7 +16,7 @@ const cronConfig = {
   endpoints: {
     // Main certificate status update endpoint
     updateCertificates: {
-      url: '/api/cron/update-certificates',
+      url: '/api/v1/cron/update-certificates',
       method: 'POST',
       schedule: '0 2 * * *', // Daily at 2 AM UTC
       description: 'Updates certificate statuses from Pending to Expiring Soon/Expired',
@@ -27,7 +27,7 @@ const cronConfig = {
 
     // Notification cleanup endpoint
     cleanupNotifications: {
-      url: '/api/cron/cleanup-notifications',
+      url: '/api/v1/cron/cleanup-notifications',
       method: 'POST',
       schedule: '0 3 * * 0', // Weekly on Sunday at 3 AM UTC
       description: 'Cleans up expired notifications older than 60 days',
@@ -38,7 +38,7 @@ const cronConfig = {
 
     // Cloudinary orphan cleanup endpoint
     cleanupCloudinary: {
-      url: '/api/cron/cleanup-cloudinary',
+      url: '/api/v1/cron/cleanup-cloudinary',
       method: 'POST',
       schedule: '0 4 * * 0', // Weekly on Sunday at 4 AM UTC
       description: 'Deletes orphan Cloudinary assets not referenced in DB',
@@ -49,14 +49,24 @@ const cronConfig = {
 
     // Health check endpoint
     healthCheck: {
-      url: '/api/cron/health',
+      url: '/api/v1/cron/health',
       method: 'GET',
       schedule: '*/15 * * * *', // Every 15 minutes
       description: 'Health check for cron job system',
       timeout: 30000, // 30 seconds timeout
       retryAttempts: 1,
       retryDelay: 10000 // 10 seconds between retries
-    }
+    },
+
+    careRecordReminders: {
+      url: '/api/v1/cron/care-record-reminders',
+      method: 'POST',
+      schedule: '0 * * * *', // Hourly
+      description: 'Missing progress-note reminders + incident SLA sweep',
+      timeout: 120000,
+      retryAttempts: 1,
+      retryDelay: 30000,
+    },
   },
 
   // Certificate status update configuration
@@ -226,8 +236,8 @@ const cronConfig = {
       
       // Health check endpoints
       endpoints: [
-        '/api/cron/health',
-        '/api/cron/certificate-stats'
+        '/api/v1/cron/health',
+        '/api/v1/cron/certificate-stats'
       ]
     }
   }
@@ -303,6 +313,21 @@ function getCronJobConfig(service = 'cron-job.org') {
         retryAttempts: cronConfig.endpoints.healthCheck.retryAttempts,
         retryDelay: cronConfig.endpoints.healthCheck.retryDelay,
         description: cronConfig.endpoints.healthCheck.description
+      },
+      {
+        name: 'Care Record Reminders',
+        url: `${baseUrl}${cronConfig.endpoints.careRecordReminders.url}`,
+        method: cronConfig.endpoints.careRecordReminders.method,
+        schedule: cronConfig.endpoints.careRecordReminders.schedule,
+        headers: {
+          'Authorization': `Bearer ${cronConfig.security.bearerToken}`,
+          'Content-Type': 'application/json',
+          'User-Agent': 'CronJob-Service/1.0'
+        },
+        timeout: cronConfig.endpoints.careRecordReminders.timeout,
+        retryAttempts: cronConfig.endpoints.careRecordReminders.retryAttempts,
+        retryDelay: cronConfig.endpoints.careRecordReminders.retryDelay,
+        description: cronConfig.endpoints.careRecordReminders.description
       }
     ]
   };

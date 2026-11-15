@@ -294,6 +294,22 @@ class AuthService {
 
       req.log?.info('Login successful', { userId: user._id, deviceId: refreshTokenData.deviceId });
 
+      // Client engagement: login counters (best-effort)
+      if (user.role === 'client') {
+        try {
+          const ClientProfile = require('../models/client-profile-model');
+          await ClientProfile.updateOne(
+            { user: user._id },
+            {
+              $inc: { 'engagementMetrics.totalLogins': 1 },
+              $set: { 'engagementMetrics.lastLogin': new Date() },
+            },
+          );
+        } catch (metricErr) {
+          req.log?.warn('Client login metric bump failed', { error: metricErr.message });
+        }
+      }
+
       // Log telemetry
       logLoginSuccess(user._id, refreshTokenData.deviceId, req);
       logTokenGenerated(user._id, 'access', null, req); // jti not available here, will be in token
@@ -306,6 +322,7 @@ class AuthService {
           firstName: user.firstName,
           lastName: user.lastName,
           role: user.role,
+          permissions: Array.isArray(user.permissions) ? user.permissions : [],
           isVerified: user.isVerified,
           onboardingStep: user.onboardingStep
         },

@@ -1,25 +1,16 @@
-// src/hooks/useNotifications.js
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'react-hot-toast';
-import { debounce } from 'lodash';
 import { notificationAPI } from '../api/notifications';
-import useNotificationStore from '../stores/notificationStore';
+import {
+  notificationKeys,
+  optimisticMarkAllRead,
+  optimisticMarkRead,
+  rollbackUnreadCount,
+} from './notificationCache';
 
-// Query Keys
-export const notificationKeys = {
-  all: ['notifications'],
-  lists: () => [...notificationKeys.all, 'list'],
-  list: (filters) => [...notificationKeys.lists(), { filters }],
-  details: () => [...notificationKeys.all, 'detail'],
-  detail: (id) => [...notificationKeys.details(), id],
-  unreadCount: () => [...notificationKeys.all, 'unreadCount'],
-  recent: () => [...notificationKeys.all, 'recent'],
-  stats: () => [...notificationKeys.all, 'stats'],
-  poll: (since) => [...notificationKeys.all, 'poll', { since }]
-};
+export { notificationKeys };
 
-// Custom hook for notification queries
+/** List query for the full inbox page. */
 export const useNotifications = (params = {}) => {
   const {
     page = 1,
@@ -31,7 +22,7 @@ export const useNotifications = (params = {}) => {
     sortOrder = 'desc',
     enabled = true,
     refetchInterval = false,
-    refetchOnWindowFocus = true
+    refetchOnWindowFocus = true,
   } = params;
 
   return useQuery({
@@ -42,7 +33,7 @@ export const useNotifications = (params = {}) => {
       type,
       since,
       sortBy,
-      sortOrder
+      sortOrder,
     }),
     queryFn: () => notificationAPI.getNotifications({
       page,
@@ -51,32 +42,33 @@ export const useNotifications = (params = {}) => {
       type,
       since,
       sortBy,
-      sortOrder
+      sortOrder,
     }),
     enabled,
-    staleTime: 10000, // 10 seconds - more frequent updates
-    cacheTime: 300000, // 5 minutes
+    staleTime: 30_000,
+    gcTime: 5 * 60_000,
     refetchOnWindowFocus,
     refetchOnMount: true,
-    refetchInterval, // Support polling interval
-    refetchIntervalInBackground: false
+    refetchInterval,
+    refetchIntervalInBackground: false,
   });
 };
 
-// Hook for unread count with optimized real-time updates
+/**
+ * Shared unread count. Navbar owns polling; other surfaces pass
+ * `{ refetchInterval: false }` and read the same cache key.
+ */
 export const useUnreadCount = (options = {}) => {
   const {
     refetchInterval = 60_000,
     refetchIntervalInBackground = false,
     refetchOnWindowFocus = true,
-    refetchOnMount = false,
+    refetchOnMount = true,
     enabled = true,
     staleTime = 30_000,
   } = options;
 
-  const { setUnreadCount, setLastChecked } = useNotificationStore();
-
-  const query = useQuery({
+  return useQuery({
     queryKey: notificationKeys.unreadCount(),
     queryFn: notificationAPI.getUnreadCount,
     enabled,
@@ -86,304 +78,119 @@ export const useUnreadCount = (options = {}) => {
     refetchOnMount,
     staleTime,
     gcTime: 5 * 60_000,
-    onSuccess: (data) => {
-      setUnreadCount(data.data.unreadCount);
-      setLastChecked(new Date());
-    }
-  });
-
-  return query;
-};
-
-// Hook for recent notifications
-export const useRecentNotifications = (options = {}) => {
-  const {
-    limit = 5,
-    enabled = true
-  } = options;
-
-  const { setRecentNotifications } = useNotificationStore();
-
-  const query = useQuery({
-    queryKey: notificationKeys.recent(),
-    queryFn: () => notificationAPI.getRecentNotifications(limit),
-    enabled,
-    staleTime: 10000, // 10 seconds
-    cacheTime: 60000, // 1 minute
-    onSuccess: (data) => {
-      setRecentNotifications(data.data.notifications);
-    }
-  });
-
-  return query;
-};
-
-// Hook for notification polling
-export const useNotificationPolling = (options = {}) => {
-  const {
-    enabled = true,
-    interval = 30000 // 30 seconds
-  } = options;
-
-  const { lastChecked, incrementUnreadCount, addRecentNotification } = useNotificationStore();
-
-  const query = useQuery({
-    queryKey: notificationKeys.poll(lastChecked),
-    queryFn: () => notificationAPI.pollNotifications(lastChecked),
-    enabled: enabled && !!lastChecked,
-    refetchInterval: interval,
-    refetchIntervalInBackground: true,
-    staleTime: 0,
-    cacheTime: 0,
-    onSuccess: (data) => {
-      const { notifications, hasNewNotifications } = data.data;
-      
-      if (hasNewNotifications && notifications.length > 0) {
-        // Increment unread count for new notifications
-        notifications.forEach(notification => {
-          if (!notification.read) {
-            incrementUnreadCount();
-            addRecentNotification(notification);
-          }
-        });
-      }
-    }
-  });
-
-  return query;
-};
-
-// Hook for notification statistics
-export const useNotificationStats = (options = {}) => {
-  const { enabled = true } = options;
-
-  return useQuery({
-    queryKey: notificationKeys.stats(),
-    queryFn: notificationAPI.getNotificationStats,
-    enabled,
-    staleTime: 60000, // 1 minute
-    cacheTime: 300000 // 5 minutes
   });
 };
 
-// Hook for notifications by type
-export const useNotificationsByType = (type, params = {}) => {
-  const {
-    page = 1,
-    limit = 20,
-    unreadOnly = false,
-    since = null,
-    enabled = true
-  } = params;
-
-  return useQuery({
-    queryKey: notificationKeys.list({ ...params, type }),
-    queryFn: () => notificationAPI.getNotificationsByType(type, {
-      page,
-      limit,
-      unreadOnly,
-      since
-    }),
-    enabled: enabled && !!type,
-    staleTime: 30000,
-    cacheTime: 300000
-  });
+const resolveMarkReadInput = (input) => {
+  if (!input) return { id: null, wasUnread: false };
+  if (typeof input === 'string') return { id: input, wasUnread: true };
+  return {
+    id: input._id || input.id,
+    wasUnread: input.read === false || input.read == null,
+  };
 };
 
-// Mutation hooks - Mark single notification as read (silent, no toast)
+/** Mark one notification read — optimistic list + badge update. */
 export const useMarkAsRead = () => {
   const queryClient = useQueryClient();
-  const { decrementUnreadCount, updateRecentNotification } = useNotificationStore();
 
   return useMutation({
-    mutationFn: notificationAPI.markAsRead,
-    onSuccess: (data, notificationId) => {
-      // Invalidate related queries for UI update
-      queryClient.invalidateQueries(notificationKeys.unreadCount());
-      queryClient.invalidateQueries(notificationKeys.recent());
-      queryClient.invalidateQueries(notificationKeys.lists());
-      
-      // Update local state
-      decrementUnreadCount();
-      updateRecentNotification(notificationId, { read: true, readAt: new Date() });
-      
-      // No toast for individual mark as read (better UX)
+    mutationFn: (input) => {
+      const { id } = resolveMarkReadInput(input);
+      return notificationAPI.markAsRead(id);
     },
-    onError: (error) => {
-      // Only show error toast if there's an actual error
-      console.error('Failed to mark notification as read:', error);
-    }
+    onMutate: async (input) => {
+      const { id, wasUnread } = resolveMarkReadInput(input);
+      if (!id || !wasUnread) return { previousUnread: null, wasUnread: false, id };
+
+      await queryClient.cancelQueries({ queryKey: notificationKeys.unreadCount() });
+      await queryClient.cancelQueries({ queryKey: notificationKeys.lists() });
+
+      const previousUnread = optimisticMarkRead(queryClient, id, true);
+      return { previousUnread, wasUnread: true, id };
+    },
+    onError: (_error, _input, context) => {
+      if (context?.wasUnread) {
+        rollbackUnreadCount(queryClient, context.previousUnread);
+        queryClient.invalidateQueries({ queryKey: notificationKeys.lists() });
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({
+        queryKey: notificationKeys.unreadCount(),
+        refetchType: 'active',
+      });
+    },
   });
 };
 
+/** Mark every notification read — optimistic. */
 export const useMarkAllAsRead = () => {
   const queryClient = useQueryClient();
-  const { resetUnreadCount, updateRecentNotification } = useNotificationStore();
 
   return useMutation({
-    mutationFn: notificationAPI.markAllAsRead,
-    onSuccess: () => {
-      // Invalidate all notification queries
-      queryClient.invalidateQueries(notificationKeys.all);
-      
-      // Update local state
-      resetUnreadCount();
-      
-      toast.success('All notifications marked as read');
+    mutationFn: () => notificationAPI.markAllAsRead(),
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: notificationKeys.all });
+      const previousUnread = optimisticMarkAllRead(queryClient);
+      return { previousUnread };
     },
-    onError: (error) => {
-      toast.error(error.message || 'Failed to mark all notifications as read');
-    }
+    onError: (_error, _vars, context) => {
+      if (context) rollbackUnreadCount(queryClient, context.previousUnread);
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all });
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({
+        queryKey: notificationKeys.unreadCount(),
+        refetchType: 'active',
+      });
+    },
   });
 };
 
 export const useMarkAsUnread = () => {
   const queryClient = useQueryClient();
-  const { incrementUnreadCount, updateRecentNotification } = useNotificationStore();
 
   return useMutation({
-    mutationFn: notificationAPI.markAsUnread,
-    onSuccess: (data, notificationId) => {
-      queryClient.invalidateQueries(notificationKeys.unreadCount());
-      queryClient.invalidateQueries(notificationKeys.recent());
-      
-      incrementUnreadCount();
-      updateRecentNotification(notificationId, { read: false, readAt: null });
-      
+    mutationFn: (notificationId) => notificationAPI.markAsUnread(notificationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all });
       toast.success('Notification marked as unread');
     },
     onError: (error) => {
       toast.error(error.message || 'Failed to mark notification as unread');
-    }
+    },
   });
 };
 
 export const useDeleteNotification = () => {
   const queryClient = useQueryClient();
-  const { decrementUnreadCount, removeRecentNotification } = useNotificationStore();
 
   return useMutation({
-    mutationFn: notificationAPI.deleteNotification,
-    onSuccess: (data, notificationId) => {
-      queryClient.invalidateQueries(notificationKeys.all);
-      
-      decrementUnreadCount();
-      removeRecentNotification(notificationId);
-      
+    mutationFn: (notificationId) => notificationAPI.deleteNotification(notificationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all });
       toast.success('Notification deleted');
     },
     onError: (error) => {
       toast.error(error.message || 'Failed to delete notification');
-    }
+    },
   });
 };
 
 export const useDeleteAllNotifications = () => {
   const queryClient = useQueryClient();
-  const { clearAllNotifications } = useNotificationStore();
 
   return useMutation({
-    mutationFn: notificationAPI.deleteAllNotifications,
+    mutationFn: () => notificationAPI.deleteAllNotifications(),
     onSuccess: () => {
-      queryClient.invalidateQueries(notificationKeys.all);
-      clearAllNotifications();
-      
+      queryClient.invalidateQueries({ queryKey: notificationKeys.all });
       toast.success('All notifications deleted');
     },
     onError: (error) => {
       toast.error(error.message || 'Failed to delete all notifications');
-    }
+    },
   });
 };
 
-// Hook for automatic mark as read functionality
-export const useAutoMarkAsRead = () => {
-  const markAsReadMutation = useMarkAsRead();
-  const { addRecentNotification, updateRecentNotification } = useNotificationStore();
-
-  // Debounced mark as read to avoid too many API calls
-  const debouncedMarkAsRead = useCallback(
-    debounce((notificationId) => {
-      markAsReadMutation.mutate(notificationId, {
-        onSuccess: (data, notificationId) => {
-          // Update local state immediately for better UX
-          updateRecentNotification(notificationId, { 
-            read: true, 
-            readAt: new Date() 
-          });
-        }
-      });
-    }, 1000), // 1 second debounce
-    [markAsReadMutation]
-  );
-
-  // Mark notification as read when viewed
-  const markAsReadOnView = useCallback((notificationId) => {
-    // Check if notification is already read to avoid unnecessary API calls
-    const notification = useNotificationStore.getState().getNotificationById(notificationId);
-    if (notification && !notification.read) {
-      debouncedMarkAsRead(notificationId);
-    }
-  }, [debouncedMarkAsRead]);
-
-  // Mark multiple notifications as read when viewed
-  const markMultipleAsReadOnView = useCallback((notificationIds) => {
-    notificationIds.forEach(id => {
-      const notification = useNotificationStore.getState().getNotificationById(id);
-      if (notification && !notification.read) {
-        debouncedMarkAsRead(id);
-      }
-    });
-  }, [debouncedMarkAsRead]);
-
-  return {
-    markAsReadOnView,
-    markMultipleAsReadOnView,
-    isMarkingAsRead: markAsReadMutation.isLoading
-  };
-};
-
-// Combined hook for notification management
-export const useNotificationManagement = () => {
-  const unreadCountQuery = useUnreadCount();
-  const recentQuery = useRecentNotifications();
-  const pollingQuery = useNotificationPolling();
-  
-  const markAsReadMutation = useMarkAsRead();
-  const markAllAsReadMutation = useMarkAllAsRead();
-  const markAsUnreadMutation = useMarkAsUnread();
-  const deleteNotificationMutation = useDeleteNotification();
-  const deleteAllNotificationsMutation = useDeleteAllNotifications();
-
-  return {
-    // Queries
-    unreadCount: unreadCountQuery.data?.data?.unreadCount || 0,
-    recentNotifications: recentQuery.data?.data?.notifications || [],
-    isPolling: pollingQuery.isFetching,
-    
-    // Loading states
-    isLoadingUnreadCount: unreadCountQuery.isLoading,
-    isLoadingRecent: recentQuery.isLoading,
-    
-    // Mutations
-    markAsRead: markAsReadMutation.mutate,
-    markAllAsRead: markAllAsReadMutation.mutate,
-    markAsUnread: markAsUnreadMutation.mutate,
-    deleteNotification: deleteNotificationMutation.mutate,
-    deleteAllNotifications: deleteAllNotificationsMutation.mutate,
-    
-    // Mutation states
-    isMarkingAsRead: markAsReadMutation.isLoading,
-    isMarkingAllAsRead: markAllAsReadMutation.isLoading,
-    isMarkingAsUnread: markAsUnreadMutation.isLoading,
-    isDeleting: deleteNotificationMutation.isLoading,
-    isDeletingAll: deleteAllNotificationsMutation.isLoading,
-    
-    // Refetch functions
-    refetchUnreadCount: unreadCountQuery.refetch,
-    refetchRecent: recentQuery.refetch,
-    refetchPolling: pollingQuery.refetch
-  };
-};
-
-export default useNotificationManagement;
+export default useUnreadCount;

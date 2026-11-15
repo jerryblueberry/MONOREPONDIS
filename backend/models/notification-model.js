@@ -9,14 +9,16 @@ const notificationSchema = new mongoose.Schema({
   type: {
     type: String,
     enum: [
-      'application-status', 
-      'job-update', 
-      'message', 
-      'document-verification', 
-      'system', 
+      'application-status',
+      'job-update',
+      'message',
+      'document-verification',
+      'system',
       'payment',
       'certificate-expiry',
-      'certificate-status'
+      'certificate-status',
+      'timesheet-update',
+      'progress-note-update',
     ],
     required: true
   },
@@ -33,7 +35,7 @@ const notificationSchema = new mongoose.Schema({
   relatedResource: {
     resourceType: {
       type: String,
-      enum: ['job', 'application', 'profile', 'message', 'payment', null]
+      enum: ['job', 'application', 'profile', 'message', 'payment', 'timesheet', 'progressNote', null]
     },
     resourceId: mongoose.Schema.Types.ObjectId
   },

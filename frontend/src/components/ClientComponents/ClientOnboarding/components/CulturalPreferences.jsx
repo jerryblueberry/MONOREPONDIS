@@ -301,48 +301,59 @@ const CulturalPreferences = ({ isOrganization }) => {
               </Stack>
               <Grid container spacing={{ xs: 3, sm: 3.5 }}>
                 <Grid item xs={12} md={6}>
-                  <TextField
-                    fullWidth
-                    size="medium"
-                    label="Faith"
-                    placeholder="e.g., Christian, Muslim, Jewish, Hindu, Buddhist"
-                    sx={{
-                      '& .MuiInputLabel-root': {
-                        fontSize: { xs: '0.95rem', sm: '1rem' },
-                        fontWeight: 500,
-                        '&.Mui-focused': {
-                          color: theme.palette.primary.main,
-                          fontWeight: 600
-                        }
-                      },
-                      '& .MuiOutlinedInput-root': {
-                        borderRadius: 3,
-                        fontSize: { xs: '0.95rem', sm: '1rem' },
-                        minHeight: { xs: 48, sm: 52 },
-                        transition: 'all 0.2s ease',
-                        backgroundColor: alpha(theme.palette.background.paper, 0.8),
-                        '&:hover': {
-                          backgroundColor: alpha(theme.palette.primary.main, 0.02),
-                          '& .MuiOutlinedInput-notchedOutline': {
-                            borderColor: theme.palette.primary.main,
-                            borderWidth: 2
-                          }
-                        },
-                        '&.Mui-focused': {
-                          backgroundColor: alpha(theme.palette.primary.main, 0.04),
-                          '& .MuiOutlinedInput-notchedOutline': {
-                            borderColor: theme.palette.primary.main,
-                            borderWidth: 2.5
+                  <Controller
+                    name="culturalPreferences.religiousConsiderations.faith"
+                    control={control}
+                    render={({ field }) => (
+                      <TextField
+                        fullWidth
+                        size="medium"
+                        label="Faith"
+                        placeholder="e.g., Christian, Muslim, Jewish, Hindu, Buddhist"
+                        value={Array.isArray(field.value) ? field.value.join(', ') : ''}
+                        onChange={(e) => {
+                          const arr = e.target.value.split(',').map((s) => s.trim()).filter(Boolean)
+                          field.onChange(arr)
+                        }}
+                        helperText="Separate multiple faiths with commas"
+                        sx={{
+                          '& .MuiInputLabel-root': {
+                            fontSize: { xs: '0.95rem', sm: '1rem' },
+                            fontWeight: 500,
+                            '&.Mui-focused': {
+                              color: theme.palette.primary.main,
+                              fontWeight: 600
+                            }
                           },
-                          boxShadow: `0 0 0 4px ${alpha(theme.palette.primary.main, 0.1)}`
-                        }
-                      },
-                      '& .MuiOutlinedInput-input': {
-                        padding: { xs: '13.5px 14px', sm: '15.5px 16px' },
-                        fontSize: { xs: '0.95rem', sm: '1rem' }
-                      }
-                    }}
-                    {...register('culturalPreferences.religiousConsiderations.faith')}
+                          '& .MuiOutlinedInput-root': {
+                            borderRadius: 3,
+                            fontSize: { xs: '0.95rem', sm: '1rem' },
+                            minHeight: { xs: 48, sm: 52 },
+                            transition: 'all 0.2s ease',
+                            backgroundColor: alpha(theme.palette.background.paper, 0.8),
+                            '&:hover': {
+                              backgroundColor: alpha(theme.palette.primary.main, 0.02),
+                              '& .MuiOutlinedInput-notchedOutline': {
+                                borderColor: theme.palette.primary.main,
+                                borderWidth: 2
+                              }
+                            },
+                            '&.Mui-focused': {
+                              backgroundColor: alpha(theme.palette.primary.main, 0.04),
+                              '& .MuiOutlinedInput-notchedOutline': {
+                                borderColor: theme.palette.primary.main,
+                                borderWidth: 2.5
+                              },
+                              boxShadow: `0 0 0 4px ${alpha(theme.palette.primary.main, 0.1)}`
+                            }
+                          },
+                          '& .MuiOutlinedInput-input': {
+                            padding: { xs: '13.5px 14px', sm: '15.5px 16px' },
+                            fontSize: { xs: '0.95rem', sm: '1rem' }
+                          }
+                        }}
+                      />
+                    )}
                   />
                 </Grid>
                 <Grid item xs={12} md={6}>

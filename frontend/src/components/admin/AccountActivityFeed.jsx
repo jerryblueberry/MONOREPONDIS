@@ -23,6 +23,12 @@ const actionVariant = (action) => {
 
 const sectionHint = (changes) => {
   if (!changes || typeof changes !== 'object') return null;
+  if (changes.source === 'client_settings' && changes.section) {
+    return `Settings · ${String(changes.section)}`;
+  }
+  if (changes.source === 'security' && changes.section) {
+    return `Security · ${String(changes.section)}`;
+  }
   if (changes.section) return String(changes.section);
   if (changes.source === 'onboarding' && changes.step != null) {
     return `Step ${changes.step}`;
@@ -61,7 +67,7 @@ const AccountActivityFeed = ({ userId }) => {
             Activity
           </h2>
           <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary">
-            Onboarding saves, profile edits, and account changes for this user.
+            Onboarding saves, profile edits, client settings, password changes, and account flags for this user.
           </p>
         </div>
         {!isLoading ? (

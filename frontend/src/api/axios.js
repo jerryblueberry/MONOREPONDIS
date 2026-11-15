@@ -208,6 +208,16 @@ api.interceptors.request.use(
         config.headers.Authorization = `Bearer ${token}`;
       }
     }
+
+    // Org team context — members act on the selected organisation profile
+    try {
+      const orgId = localStorage.getItem('actingOrgProfileId');
+      if (orgId && String(config.url || '').includes('/client/')) {
+        config.headers['X-Org-Profile-Id'] = orgId;
+      }
+    } catch {
+      /* ignore storage errors */
+    }
     
     return config;
   },

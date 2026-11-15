@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
+  Bell,
   ChevronDown,
   ChevronRight,
   ClipboardList,
@@ -26,12 +27,22 @@ import {
   Heart,
 } from 'lucide-react';
 import { Badge } from '../../ui/badge';
+import { SignOutConfirmDialog } from '../../common/SignOutConfirmDialog';
 import { useAuth } from '../../../hooks/useAuth';
-import { getClientProfile } from '../../../api/clientProfile';
+import { getClientProfile, listMyTeamMemberships } from '../../../api/clientProfile';
+import { filterSelectClass } from '../../admin/RecordCard';
 
 const SIDEBAR_KEY = 'client-sidebar-collapsed';
 const RAIL_WIDTH = '72px';
 const FULL_WIDTH = '280px';
+
+/** Phase-2 product surfaces — ungated once routes + pages ship. */
+const CLIENT_NAV_FLAGS = {
+  workforceMessages: true,
+  documents: true,
+  team: true,
+  analytics: true,
+};
 
 const itemClass = (selected, compact) =>
   [
@@ -52,11 +63,21 @@ const childClass = (selected) =>
       : 'text-fg-secondary hover:bg-bg-secondary hover:text-fg-primary',
   ].join(' ');
 
+const ORG_STORAGE_KEY = 'actingOrgProfileId';
+
 const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
   const auth = useAuth();
+  const queryClient = useQueryClient();
   const routerNavigate = useNavigate();
   const navigate = navigateProp || routerNavigate;
   const location = useLocation();
+  const [actingOrgId, setActingOrgId] = useState(() => {
+    try {
+      return localStorage.getItem(ORG_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [isNarrow, setIsNarrow] = useState(() => window.matchMedia('(max-width: 899px)').matches);
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -67,6 +88,8 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
   });
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [openMenus, setOpenMenus] = useState({});
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const showLabels = isNarrow ? overlayOpen : !collapsed;
 
   const { data: profileData } = useQuery({
@@ -82,6 +105,32 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
     staleTime: 5 * 60 * 1000,
   });
 
+  const { data: membershipsData } = useQuery({
+    queryKey: ['clientProfile', 'team', 'my-memberships'],
+    queryFn: async () => {
+      try {
+        const res = await listMyTeamMemberships();
+        return res.success ? res.data?.memberships || [] : [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 60_000,
+  });
+
+  const memberships = membershipsData || [];
+
+  const onOrgChange = (orgProfileId) => {
+    setActingOrgId(orgProfileId);
+    try {
+      if (orgProfileId) localStorage.setItem(ORG_STORAGE_KEY, orgProfileId);
+      else localStorage.removeItem(ORG_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+    queryClient.invalidateQueries({ queryKey: ['clientProfile'] });
+  };
+
   const accountType = profileData?.accountType || 'individual';
   const isOrganization = accountType === 'organization';
 
@@ -89,9 +138,20 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
     const profileChildren = [
       { id: 'basic-info', label: 'Basic Information', icon: User, path: '/client/profile' },
       ...(!isOrganization
-        ? [{ id: 'preferences', label: 'Care Preferences', icon: Heart, path: '/client/profile/preferences' }]
+        ? [
+          { id: 'preferences', label: 'Care Preferences', icon: Heart, path: '/client/profile/preferences' },
+          { id: 'care-plan', label: 'Care Plan', icon: ClipboardList, path: '/client/profile/care-plan' },
+        ]
         : []),
       { id: 'communication', label: 'Communication', icon: MessageSquare, path: '/client/profile/communication' },
+    ];
+
+    const workforceChildren = [
+      { id: 'requests', label: 'Job Requests', icon: ClipboardList, path: '/client/workforce/requests' },
+      ...(CLIENT_NAV_FLAGS.workforceMessages
+        ? [{ id: 'messages', label: 'Messages', icon: MessageSquare, path: '/client/workforce/messages' }]
+        : []),
+      { id: 'sessions', label: 'Sessions', icon: History, path: '/client/workforce/sessions' },
     ];
 
     return [
@@ -101,22 +161,20 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
         id: 'workforce',
         label: 'Workforce',
         icon: Users,
-        children: [
-          { id: 'requests', label: 'Job Requests', icon: ClipboardList, path: '/client/workforce/requests' },
-          { id: 'messages', label: 'Messages', icon: MessageSquare, path: '/client/workforce/messages' },
-          { id: 'sessions', label: 'Sessions', icon: History, path: '/client/workforce/sessions' },
-        ],
+        children: workforceChildren,
       },
-      {
-        id: 'documents',
-        label: 'Documents',
-        icon: FolderOpen,
-        children: [
-          { id: 'all-documents', label: 'All Documents', icon: FileText, path: '/client/documents' },
-          { id: 'pending-verification', label: 'Pending Verification', icon: Flag, path: '/client/documents/pending' },
-          { id: 'expiring-soon', label: 'Expiring Soon', icon: History, path: '/client/documents/expiring' },
-        ],
-      },
+      ...(CLIENT_NAV_FLAGS.documents
+        ? [{
+          id: 'documents',
+          label: 'Documents',
+          icon: FolderOpen,
+          children: [
+            { id: 'all-documents', label: 'All Documents', icon: FileText, path: '/client/documents' },
+            { id: 'pending-verification', label: 'Pending Verification', icon: Flag, path: '/client/documents/pending' },
+            { id: 'expiring-soon', label: 'Expiring Soon', icon: History, path: '/client/documents/expiring' },
+          ],
+        }]
+        : []),
       {
         id: 'billing',
         label: 'Billing & Payments',
@@ -126,7 +184,7 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
           { id: 'invoices', label: 'Invoices', icon: FileText, path: '/client/billing/invoices' },
         ],
       },
-      ...(isOrganization
+      ...(isOrganization && CLIENT_NAV_FLAGS.team
         ? [{
           id: 'team',
           label: 'Team Management',
@@ -138,16 +196,18 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
           ],
         }]
         : []),
-      {
-        id: 'analytics',
-        label: 'Analytics & Insights',
-        icon: Activity,
-        children: [
-          { id: 'engagement', label: 'Engagement Metrics', icon: Activity, path: '/client/analytics/engagement' },
-          { id: 'activity', label: 'Activity History', icon: History, path: '/client/analytics/activity' },
-          { id: 'audit-log', label: 'Audit Log', icon: History, path: '/client/analytics/audit-log' },
-        ],
-      },
+      ...(CLIENT_NAV_FLAGS.analytics
+        ? [{
+          id: 'analytics',
+          label: 'Analytics & Insights',
+          icon: Activity,
+          children: [
+            { id: 'engagement', label: 'Engagement Metrics', icon: Activity, path: '/client/analytics/engagement' },
+            { id: 'activity', label: 'Activity History', icon: History, path: '/client/analytics/activity' },
+            { id: 'audit-log', label: 'Audit Log', icon: History, path: '/client/analytics/audit-log' },
+          ],
+        }]
+        : []),
       {
         id: 'settings',
         label: 'Settings',
@@ -155,7 +215,7 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
         children: [
           { id: 'general', label: 'General Settings', icon: Settings, path: '/client/settings/general' },
           { id: 'security', label: 'Security & Privacy', icon: Shield, path: '/client/settings/security' },
-          { id: 'notifications', label: 'Notifications', icon: Flag, path: '/client/settings/notifications' },
+          { id: 'notifications', label: 'Notifications', icon: Bell, path: '/client/settings/notifications' },
           { id: 'consents', label: 'Consents & Privacy', icon: ShieldCheck, path: '/client/settings/consents' },
           { id: 'locale', label: 'Language & Region', icon: Languages, path: '/client/settings/locale' },
         ],
@@ -240,13 +300,16 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
     if (path) navigate(path);
   };
 
-  const signOut = async () => {
+  const confirmSignOut = async () => {
+    setSigningOut(true);
     if (isNarrow) setOverlayOpen(false);
     try {
       await auth?.signOut?.(false);
     } catch {
       // Leave the session screen even if the request fails.
     }
+    setSignOutOpen(false);
+    setSigningOut(false);
     navigate('/', { replace: true });
   };
 
@@ -295,51 +358,33 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
         }`}
         aria-label="Client navigation"
       >
-        <div className={`flex border-b border-border-default py-3 ${showLabels ? 'items-center gap-3 px-3' : 'flex-col items-center gap-2 px-3'}`}>
-          <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-bg-secondary">
-            {photoUrl ? (
-              <img
-                src={photoUrl}
-                alt=""
-                className="h-full w-full object-cover"
-                onError={(event) => {
-                  event.currentTarget.style.display = 'none';
-                  const fallback = event.currentTarget.nextElementSibling;
-                  if (fallback) fallback.hidden = false;
-                }}
-              />
-            ) : null}
-            <div
-              hidden={Boolean(photoUrl)}
-              className="flex h-full w-full items-center justify-center text-body-sm font-medium text-fg-primary"
-              aria-hidden="true"
-            >
-              {initials}
-            </div>
-          </div>
+        <div
+          className={`flex border-b border-border-default px-3 py-3 ${
+            showLabels ? 'items-center gap-2' : 'flex-col items-center gap-2'
+          }`}
+        >
           {showLabels ? (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-body-md font-medium text-fg-primary">{name}</p>
-              <div className="mt-1 flex items-center gap-2">
-                <Badge variant="gray" fill="subtle" size="lg">
-                  Client
-                </Badge>
-                <span className="truncate text-body-sm text-fg-secondary">
-                  {isOrganization ? 'Organization' : 'Individual'}
-                </span>
-              </div>
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <Badge variant="gray" fill="subtle" size="lg">
+                Client
+              </Badge>
+              <Badge variant="brand" fill="subtle" size="lg">
+                {isOrganization ? 'Organization' : 'Individual'}
+              </Badge>
             </div>
           ) : null}
           <button
             type="button"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-fg-secondary hover:bg-bg-secondary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-fg-secondary hover:bg-bg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
             aria-label={showLabels ? 'Collapse sidebar' : 'Expand sidebar'}
             aria-expanded={showLabels}
             onClick={toggleSidebar}
           >
-            {showLabels
-              ? <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-              : <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />}
+            {showLabels ? (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
         </div>
 
@@ -400,6 +445,59 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
         </nav>
 
         <div className="border-t border-border-default p-3">
+          {memberships.length > 0 && showLabels ? (
+            <label className="mb-3 block border-b border-border-default pb-3">
+              <span className="mb-1.5 block text-body-sm font-medium text-fg-secondary">
+                Acting as
+              </span>
+              <select
+                className={filterSelectClass}
+                value={actingOrgId}
+                onChange={(event) => onOrgChange(event.target.value)}
+                aria-label="Organisation context"
+              >
+                <option value="">My profile</option>
+                {memberships.map((row) => (
+                  <option key={row.orgProfileId} value={row.orgProfileId}>
+                    {row.organizationName || 'Organisation'}
+                    {row.role ? ` (${row.role})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <div
+            className={`mb-2 flex border-b border-border-default pb-3 ${
+              showLabels ? 'items-center gap-3 px-1' : 'justify-center'
+            }`}
+          >
+            <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-bg-secondary ring-1 ring-border-default">
+              {photoUrl ? (
+                <img
+                  src={photoUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                  onError={(event) => {
+                    event.currentTarget.style.display = 'none';
+                    const fallback = event.currentTarget.nextElementSibling;
+                    if (fallback) fallback.hidden = false;
+                  }}
+                />
+              ) : null}
+              <div
+                hidden={Boolean(photoUrl)}
+                className="flex h-full w-full items-center justify-center text-body-sm font-medium text-fg-primary"
+                aria-hidden="true"
+              >
+                {initials}
+              </div>
+            </div>
+            {showLabels ? (
+              <p className="min-w-0 flex-1 truncate text-body-md font-medium text-fg-primary" title={name}>
+                {name}
+              </p>
+            ) : null}
+          </div>
           <button
             type="button"
             className={`flex w-full cursor-pointer items-center rounded-sm py-2 text-body-sm font-medium text-fg-error hover:bg-bg-error-subtle focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] ${
@@ -407,13 +505,20 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
             }`}
             aria-label="Sign Out"
             title={showLabels ? undefined : 'Sign Out'}
-            onClick={signOut}
+            onClick={() => setSignOutOpen(true)}
           >
             <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
             {showLabels ? 'Sign Out' : null}
           </button>
         </div>
       </aside>
+
+      <SignOutConfirmDialog
+        open={signOutOpen}
+        onOpenChange={setSignOutOpen}
+        confirming={signingOut}
+        onConfirm={confirmSignOut}
+      />
     </>
   );
 };

@@ -412,6 +412,8 @@ exports.updateCertificationStatus = asyncHandler(async (req, res) => {
             throw new AppError(`Certification not found with type ID: ${certificationId}`, 404);
         }
 
+        const previousCertStatus = certification.verificationStatus;
+
         // Update the certification status
         certification.verificationStatus = verificationStatus;
         certification.verifiedBy = req.user._id; // Assuming req.user contains the admin's info
@@ -443,6 +445,22 @@ exports.updateCertificationStatus = asyncHandler(async (req, res) => {
 
         // Save the worker profile
         await worker.save();
+
+        const workerAuditService = require('../services/workerAuditService');
+        workerAuditService
+            .logCertStatusChange({
+                userId: worker.user,
+                profileId: worker._id,
+                certId: certificationId,
+                fromStatus: previousCertStatus,
+                toStatus: verificationStatus,
+                actorId: req.user._id,
+                meta: {
+                    rejectionReason: verificationStatus === 'Rejected' ? rejectionReason : undefined,
+                    overallStatus: newOverallStatus,
+                },
+            })
+            .catch(() => {});
 
         logger.info(`Updated overall verification status for worker ${workerId}: ${newOverallStatus}`, {
             workerId,

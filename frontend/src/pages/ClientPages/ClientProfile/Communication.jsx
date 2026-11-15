@@ -1,104 +1,80 @@
-/**
- * ═══════════════════════════════════════════════════════════════════════════════
- * CLIENT COMMUNICATION PREFERENCES - Profile Management Page
- * ═══════════════════════════════════════════════════════════════════════════════
- * 
- * Production-ready communication preferences management page with view/edit modes.
- * Uses TanStack Query for efficient data fetching and caching.
- * 
- * @module pages/ClientPages/ClientProfile/Communication
- */
-
-import React, { useMemo, useEffect, useState, useCallback } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { Plus, X } from 'lucide-react';
+import ClientProfileShell from '../../../components/ClientComponents/ClientProfile/ClientProfileShell';
+import { ProfileFormSkeleton } from '../../../components/ClientComponents/ClientProfile/ProfileFormSkeleton';
 import {
-  Box,
-  Grid,
-  TextField,
-  MenuItem,
-  Button,
-  Paper,
-  Typography,
-  Stack,
-  Divider,
-  CircularProgress,
-  useTheme,
-  useMediaQuery,
-  Card,
-  CardContent,
-  alpha,
-  Chip,
-  Alert,
-} from '@mui/material'
-import {
-  Phone as PhoneIcon,
-  Edit as EditIcon,
-  Save as SaveIcon,
-  Cancel as CancelIcon,
-  Email as EmailIcon,
-} from '@mui/icons-material'
-import { useForm, Controller } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
-import { useNavigate } from 'react-router-dom'
-import WorkerNavbar from '../../../components/Navbar/WorkerNavbar'
-import ClientSidebar from '../../../components/ClientComponents/ClientSidebar/ClientSidebar'
-import { CLIENT_SIDEBAR_WIDTH } from '../../../constants/layout'
-import { useCommunication } from '../../../stores/useClientProfileStore'
-import { useAuth } from '../../../context/AuthContext'
-import { toast } from 'react-hot-toast'
-import { formatApiError } from '../../../utils/errorFormatter'
+  ProfileFieldSelect,
+  SettingsCard,
+} from '../../../components/ClientComponents/ClientSettings/SettingsPrimitives';
+import { Button } from '../../../components/ui/button/button';
+import { TextField } from '../../../components/ui/fields/TextField';
+import RichTextField from '../../../components/ui/rich-text/RichTextField';
+import { useCommunication } from '../../../stores/useClientProfileStore';
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// CONSTANTS
-// ═══════════════════════════════════════════════════════════════════════════════
-
-const COMMUNICATION_METHODS = ['email', 'sms', 'phone', 'portal']
+const COMMUNICATION_METHODS = ['email', 'sms', 'phone', 'portal'];
 const COMMUNICATION_METHOD_LABELS = {
   email: 'Email',
   sms: 'SMS',
   phone: 'Phone',
   portal: 'Portal',
-}
+};
 
-const LANGUAGES = ['English', 'Mandarin', 'Cantonese', 'Arabic', 'Vietnamese', 'Italian', 'Greek', 'Spanish', 'Other']
+const LANGUAGES = [
+  'English',
+  'Mandarin',
+  'Cantonese',
+  'Arabic',
+  'Vietnamese',
+  'Italian',
+  'Greek',
+  'Spanish',
+  'Other',
+];
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// VALIDATION SCHEMA
-// ═══════════════════════════════════════════════════════════════════════════════
+const NOTES_MAX = 800;
+const NOTES_EDITOR = '[&_.ql-editor]:min-h-24';
 
 const communicationSchema = z.object({
   preferredMethod: z.enum(COMMUNICATION_METHODS).optional(),
   preferredLanguage: z.string().optional(),
   accessibilityNeeds: z.array(z.string()).optional(),
   communicationNotes: z.string().optional(),
-})
+});
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// MAIN COMPONENT
-// ═══════════════════════════════════════════════════════════════════════════════
+const ChipList = ({ items = [], onRemove, emptyLabel }) => {
+  if (!items.length) {
+    return <p className="text-body-sm text-fg-secondary">{emptyLabel}</p>;
+  }
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {items.map((item) => (
+        <li key={item}>
+          <span className="inline-flex items-center gap-1 rounded-sm border border-border-default bg-bg-secondary px-2 py-1 text-body-sm text-fg-primary">
+            {item}
+            {onRemove ? (
+              <button
+                type="button"
+                className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-sm text-fg-tertiary hover:bg-bg-primary hover:text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+                aria-label={`Remove ${item}`}
+                onClick={() => onRemove(item)}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            ) : null}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+};
 
 const Communication = () => {
-  const theme = useTheme()
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
-  const navigate = useNavigate()
-  const { user } = useAuth()
-  const [topOffset, setTopOffset] = useState(64)
-  const [isEditMode, setIsEditMode] = useState(false)
-  const [accessibilityInput, setAccessibilityInput] = useState('')
-
-  const { data: communication, isLoading, isError, error, update, isUpdating } = useCommunication()
-
-  useEffect(() => {
-    const measureNavbar = () => {
-      const headerEl = document.querySelector('.wrk-dashboard-header')
-      if (headerEl) {
-        setTopOffset(headerEl.getBoundingClientRect().height || 64)
-      }
-    }
-    measureNavbar()
-    window.addEventListener('resize', measureNavbar)
-    return () => window.removeEventListener('resize', measureNavbar)
-  }, [])
+  const { data: communication, isLoading, isError, error, update, isUpdating, refetch } =
+    useCommunication();
+  const [accessibilityInput, setAccessibilityInput] = useState('');
 
   const defaultValues = useMemo(
     () => ({
@@ -107,458 +83,220 @@ const Communication = () => {
       accessibilityNeeds: communication?.accessibilityNeeds || [],
       communicationNotes: communication?.communicationNotes || '',
     }),
-    [communication]
-  )
+    [communication],
+  );
 
   const {
-    register,
     handleSubmit,
     watch,
     reset,
     control,
-    formState: { errors, isDirty },
     setValue,
+    formState: { isDirty },
   } = useForm({
     defaultValues,
     resolver: zodResolver(communicationSchema),
     mode: 'onBlur',
-  })
+  });
 
-  const watchedAccessibilityNeeds = watch('accessibilityNeeds')
+  const accessibilityNeeds = watch('accessibilityNeeds') || [];
 
   useEffect(() => {
-    if (communication && !isEditMode) {
-      reset(defaultValues)
-    }
-  }, [communication, isEditMode, defaultValues, reset])
+    if (communication) reset(defaultValues);
+  }, [communication, defaultValues, reset]);
 
-  const handleAddAccessibilityNeed = useCallback(() => {
-    if (accessibilityInput.trim()) {
-      const current = watchedAccessibilityNeeds || []
-      if (!current.includes(accessibilityInput.trim())) {
-        setValue('accessibilityNeeds', [...current, accessibilityInput.trim()], { shouldValidate: true })
-        setAccessibilityInput('')
-      }
-    }
-  }, [accessibilityInput, watchedAccessibilityNeeds, setValue])
+  const addNeed = useCallback(() => {
+    const next = accessibilityInput.trim();
+    if (!next || accessibilityNeeds.includes(next)) return;
+    setValue('accessibilityNeeds', [...accessibilityNeeds, next], {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+    setAccessibilityInput('');
+  }, [accessibilityInput, accessibilityNeeds, setValue]);
 
-  const handleRemoveAccessibilityNeed = useCallback(
+  const removeNeed = useCallback(
     (need) => {
-      const current = watchedAccessibilityNeeds || []
-      setValue('accessibilityNeeds', current.filter((n) => n !== need), { shouldValidate: true })
+      setValue(
+        'accessibilityNeeds',
+        accessibilityNeeds.filter((item) => item !== need),
+        { shouldValidate: true, shouldDirty: true },
+      );
     },
-    [watchedAccessibilityNeeds, setValue]
-  )
+    [accessibilityNeeds, setValue],
+  );
 
-  const onSubmit = useCallback(
-    (values) => {
-      update(values, {
-        onSuccess: () => {
-          setIsEditMode(false)
-          toast.success('Communication preferences updated successfully')
-        },
-        onError: (error) => {
-          const message = formatApiError(error)
-          toast.error(message)
-        },
-      })
-    },
-    [update]
-  )
-
-  const handleEditClick = useCallback(() => {
-    setIsEditMode(true)
-    reset(defaultValues)
-  }, [reset, defaultValues])
-
-  const handleCancelClick = useCallback(() => {
-    setIsEditMode(false)
-    reset(defaultValues)
-    setAccessibilityInput('')
-  }, [reset, defaultValues])
-
-  if (isLoading) {
-    return (
-      <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-        <WorkerNavbar />
-        <Box sx={{ display: 'flex', width: '100%' }}>
-          <ClientSidebar topOffset={topOffset} navigate={navigate} />
-          <Box
-            sx={{
-              flexGrow: 1,
-              width: { xs: '100%', md: `calc(100% - ${CLIENT_SIDEBAR_WIDTH}px)` },
-              pt: { xs: 10, md: 8.7 },
-              px: { xs: 2, sm: 3, md: 4 },
-              pb: { xs: 4, sm: 5, md: 6 },
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Stack spacing={2} alignItems="center">
-              <CircularProgress size={48} />
-              <Typography variant="body1" color="text.secondary">
-                Loading communication preferences...
-              </Typography>
-            </Stack>
-          </Box>
-        </Box>
-      </Box>
-    )
-  }
-
-  if (isError) {
-    return (
-      <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-        <WorkerNavbar />
-        <Box sx={{ display: 'flex', width: '100%' }}>
-          <ClientSidebar topOffset={topOffset} navigate={navigate} />
-          <Box
-            sx={{
-              flexGrow: 1,
-              width: { xs: '100%', md: `calc(100% - ${CLIENT_SIDEBAR_WIDTH}px)` },
-              pt: { xs: 10, md: 8.7 },
-              px: { xs: 2, sm: 3, md: 4 },
-              pb: { xs: 4, sm: 5, md: 6 },
-            }}
-          >
-            <Alert severity="error" sx={{ borderRadius: 2 }}>
-              <Typography variant="h6" gutterBottom>
-                Error Loading Communication Preferences
-              </Typography>
-              <Typography variant="body2">{error?.message || 'Failed to load your preferences.'}</Typography>
-            </Alert>
-          </Box>
-        </Box>
-      </Box>
-    )
-  }
+  const onSubmit = (values) => {
+    update(values, {
+      onSuccess: () => {
+        reset(values);
+        setAccessibilityInput('');
+      },
+    });
+  };
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <WorkerNavbar />
+    <ClientProfileShell
+      title="Communication"
+      description="How we should contact you, and any accessibility needs for messages and calls."
+    >
+      {isLoading ? <ProfileFormSkeleton variant="communication" /> : null}
 
-      <Box sx={{ display: 'flex', width: '100%' }}>
-        <ClientSidebar topOffset={topOffset} navigate={navigate} />
-
-        <Box
-          sx={{
-            flexGrow: 1,
-            width: { xs: '100%', md: `calc(100% - ${CLIENT_SIDEBAR_WIDTH}px)` },
-            minWidth: 0,
-            pt: { xs: 10, md: 8.7 },
-            px: { xs: 2, sm: 3, md: 4, lg: 5, xl: 6 },
-            pb: { xs: 4, sm: 5, md: 6 },
-          }}
+      {isError ? (
+        <div
+          className="rounded-sm border border-border-error bg-bg-error-subtle px-4 py-4 text-body-sm text-fg-error"
+          role="alert"
         >
-          <Box
-            sx={{
-              maxWidth: { xs: '100%', sm: '100%', md: '100%', lg: '1400px', xl: '1600px' },
-              mx: 'auto',
-              width: '100%',
-            }}
+          <p>{error?.message || 'Communication preferences could not be loaded.'}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="mt-2 cursor-pointer"
+            onClick={() => refetch?.()}
           >
-            <Stack spacing={3}>
-              {/* Header Card */}
-              <Card
-                elevation={0}
-                sx={{
-                  borderRadius: 3,
-                  background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.08)} 0%, ${alpha(theme.palette.primary.light, 0.05)} 100%)`,
-                  border: `1px solid ${alpha(theme.palette.primary.main, 0.1)}`,
-                }}
-              >
-                <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" spacing={2}>
-                    <Stack direction="row" alignItems="center" spacing={1.5}>
-                      <Box
-                        sx={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 2,
-                          background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          boxShadow: `0 4px 12px ${alpha(theme.palette.primary.main, 0.3)}`,
-                        }}
-                      >
-                        <PhoneIcon sx={{ color: 'white', fontSize: 24 }} />
-                      </Box>
-                      <Box>
-                        <Typography variant={isMobile ? 'h6' : 'h5'} fontWeight={700} color="text.primary">
-                          Communication Preferences
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          Manage how you prefer to be contacted
-                        </Typography>
-                      </Box>
-                    </Stack>
-                    {!isEditMode && (
-                      <Button
-                        variant="contained"
-                        startIcon={<EditIcon />}
-                        onClick={handleEditClick}
-                        sx={{
-                          borderRadius: 2,
-                          textTransform: 'none',
-                          fontWeight: 600,
-                        }}
-                      >
-                        Edit
-                      </Button>
-                    )}
-                  </Stack>
-                </CardContent>
-              </Card>
+            Try again
+          </Button>
+        </div>
+      ) : null}
 
-              {/* Form Card */}
-              <Paper
-                component={isEditMode ? 'form' : 'div'}
-                onSubmit={isEditMode ? handleSubmit(onSubmit) : undefined}
-                elevation={0}
-                sx={{
-                  borderRadius: 3,
-                  border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
-                  overflow: 'hidden',
-                }}
-              >
-                {/* Preferred Method & Language */}
-                <Box sx={{ p: { xs: 2.5, sm: 3.5 }, bgcolor: alpha(theme.palette.primary.main, 0.02) }}>
-                  <Stack spacing={2.5}>
-                    <Typography variant="h6" fontWeight={700} color="text.primary">
-                      Contact Preferences
-                    </Typography>
-
-                    {isEditMode ? (
-                      <Grid container spacing={2.5}>
-                        <Grid item xs={12} sm={6}>
-                          <Controller
-                            name="preferredMethod"
-                            control={control}
-                            render={({ field }) => (
-                              <TextField
-                                select
-                                fullWidth
-                                size={isMobile ? 'small' : 'medium'}
-                                label="Preferred Method"
-                                {...field}
-                                sx={{
-                                  '& .MuiOutlinedInput-root': {
-                                    borderRadius: 2,
-                                    bgcolor: 'background.paper',
-                                  },
-                                }}
-                              >
-                                {COMMUNICATION_METHODS.map((method) => (
-                                  <MenuItem key={method} value={method}>
-                                    {COMMUNICATION_METHOD_LABELS[method] || method}
-                                  </MenuItem>
-                                ))}
-                              </TextField>
-                            )}
-                          />
-                        </Grid>
-                        <Grid item xs={12} sm={6}>
-                          <Controller
-                            name="preferredLanguage"
-                            control={control}
-                            render={({ field }) => (
-                              <TextField
-                                select
-                                fullWidth
-                                size={isMobile ? 'small' : 'medium'}
-                                label="Preferred Language"
-                                {...field}
-                                sx={{
-                                  '& .MuiOutlinedInput-root': {
-                                    borderRadius: 2,
-                                    bgcolor: 'background.paper',
-                                  },
-                                }}
-                              >
-                                {LANGUAGES.map((lang) => (
-                                  <MenuItem key={lang} value={lang}>
-                                    {lang}
-                                  </MenuItem>
-                                ))}
-                              </TextField>
-                            )}
-                          />
-                        </Grid>
-                      </Grid>
-                    ) : (
-                      <Grid container spacing={2.5}>
-                        <Grid item xs={12} sm={6}>
-                          <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>
-                            Preferred Method
-                          </Typography>
-                          <Typography variant="body1" fontWeight={500}>
-                            {COMMUNICATION_METHOD_LABELS[communication?.preferredMethod] || communication?.preferredMethod || 'Not set'}
-                          </Typography>
-                        </Grid>
-                        <Grid item xs={12} sm={6}>
-                          <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>
-                            Preferred Language
-                          </Typography>
-                          <Typography variant="body1" fontWeight={500}>
-                            {communication?.preferredLanguage || 'Not set'}
-                          </Typography>
-                        </Grid>
-                      </Grid>
-                    )}
-                  </Stack>
-                </Box>
-
-                <Divider />
-
-                {/* Accessibility Needs */}
-                <Box sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                  <Stack spacing={2.5}>
-                    <Typography variant="h6" fontWeight={700} color="text.primary">
-                      Accessibility Needs
-                    </Typography>
-
-                    {isEditMode ? (
-                      <Stack spacing={2}>
-                        <Stack direction="row" spacing={1}>
-                          <TextField
-                            fullWidth
-                            size={isMobile ? 'small' : 'medium'}
-                            label="Add Accessibility Need"
-                            placeholder="e.g., Large print, Sign language"
-                            value={accessibilityInput}
-                            onChange={(e) => setAccessibilityInput(e.target.value)}
-                            onKeyPress={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault()
-                                handleAddAccessibilityNeed()
-                              }
-                            }}
-                            sx={{
-                              '& .MuiOutlinedInput-root': {
-                                borderRadius: 2,
-                                bgcolor: 'background.paper',
-                              },
-                            }}
-                          />
-                          <Button
-                            variant="contained"
-                            onClick={handleAddAccessibilityNeed}
-                            disabled={!accessibilityInput.trim()}
-                            sx={{ borderRadius: 2, textTransform: 'none', minWidth: 100 }}
-                          >
-                            Add
-                          </Button>
-                        </Stack>
-                        {watchedAccessibilityNeeds && watchedAccessibilityNeeds.length > 0 && (
-                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                            {watchedAccessibilityNeeds.map((need, idx) => (
-                              <Chip
-                                key={idx}
-                                label={need}
-                                onDelete={() => handleRemoveAccessibilityNeed(need)}
-                                size="small"
-                                variant="outlined"
-                              />
-                            ))}
-                          </Box>
-                        )}
-                      </Stack>
-                    ) : (
-                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                        {communication?.accessibilityNeeds && communication.accessibilityNeeds.length > 0 ? (
-                          communication.accessibilityNeeds.map((need, idx) => (
-                            <Chip key={idx} label={need} size="small" variant="outlined" />
-                          ))
-                        ) : (
-                          <Typography variant="body2" color="text.secondary">
-                            No accessibility needs specified
-                          </Typography>
-                        )}
-                      </Stack>
-                    )}
-                  </Stack>
-                </Box>
-
-                <Divider />
-
-                {/* Notes */}
-                <Box sx={{ p: { xs: 2.5, sm: 3.5 }, bgcolor: alpha(theme.palette.grey[100], 0.4) }}>
-                  <Stack spacing={2.5}>
-                    <Typography variant="h6" fontWeight={700} color="text.primary">
-                      Additional Notes
-                    </Typography>
-
-                    {isEditMode ? (
-                      <TextField
-                        fullWidth
-                        multiline
-                        rows={4}
-                        size={isMobile ? 'small' : 'medium'}
-                        label="Communication Notes"
-                        placeholder="Any additional notes about your communication preferences..."
-                        {...register('communicationNotes')}
-                        sx={{
-                          '& .MuiOutlinedInput-root': {
-                            borderRadius: 2,
-                            bgcolor: 'background.paper',
-                          },
-                        }}
-                      />
-                    ) : (
-                      <Typography variant="body2">
-                        {communication?.communicationNotes || 'No notes added'}
-                      </Typography>
-                    )}
-                  </Stack>
-                </Box>
-
-                {/* Action Buttons */}
-                {isEditMode && (
-                  <>
-                    <Divider />
-                    <Box sx={{ p: { xs: 2.5, sm: 3.5 }, bgcolor: alpha(theme.palette.primary.main, 0.02) }}>
-                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="flex-end">
-                        <Button
-                          variant="outlined"
-                          onClick={handleCancelClick}
-                          disabled={isUpdating}
-                          startIcon={<CancelIcon />}
-                          sx={{
-                            borderRadius: 2,
-                            textTransform: 'none',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="submit"
-                          variant="contained"
-                          disabled={isUpdating || !isDirty}
-                          startIcon={isUpdating ? <CircularProgress size={20} color="inherit" /> : <SaveIcon />}
-                          sx={{
-                            borderRadius: 2,
-                            textTransform: 'none',
-                            fontWeight: 700,
-                            minWidth: 120,
-                          }}
-                        >
-                          {isUpdating ? 'Saving...' : 'Save Changes'}
-                        </Button>
-                      </Stack>
-                    </Box>
-                  </>
+      {!isLoading && !isError ? (
+        <form className="flex flex-col gap-5" onSubmit={handleSubmit(onSubmit)} noValidate>
+          <SettingsCard
+            title="Contact preferences"
+            description="Primary channel and language for care-related contact."
+          >
+            <div className="grid gap-4 py-4 sm:grid-cols-2">
+              <Controller
+                name="preferredMethod"
+                control={control}
+                render={({ field }) => (
+                  <ProfileFieldSelect
+                    name={field.name}
+                    label="Preferred method"
+                    value={field.value}
+                    onChange={field.onChange}
+                    disabled={isUpdating}
+                    options={COMMUNICATION_METHODS.map((method) => ({
+                      value: method,
+                      label: COMMUNICATION_METHOD_LABELS[method] || method,
+                    }))}
+                  />
                 )}
-              </Paper>
-            </Stack>
-          </Box>
-        </Box>
-      </Box>
-    </Box>
-  )
-}
+              />
+              <Controller
+                name="preferredLanguage"
+                control={control}
+                render={({ field }) => (
+                  <ProfileFieldSelect
+                    name={field.name}
+                    label="Preferred language"
+                    value={field.value}
+                    onChange={field.onChange}
+                    disabled={isUpdating}
+                    options={LANGUAGES.map((language) => ({
+                      value: language,
+                      label: language,
+                    }))}
+                  />
+                )}
+              />
+            </div>
+          </SettingsCard>
 
-export default Communication
+          <SettingsCard
+            title="Accessibility needs"
+            description="Optional supports for reading, hearing, or interacting with messages."
+          >
+            <div className="flex flex-col gap-3 py-4">
+              <div className="flex flex-col gap-1.5 sm:flex-row sm:items-end">
+                <div className="min-w-0 flex-1">
+                  <TextField
+                    label="Add need"
+                    value={accessibilityInput}
+                    onChange={(event) => setAccessibilityInput(event.target.value)}
+                    placeholder="e.g. Large print, Auslan interpreter"
+                    inputClassName="bg-bg-secondary"
+                    disabled={isUpdating}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        addNeed();
+                      }
+                    }}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  className="h-12 cursor-pointer shrink-0 px-3"
+                  disabled={isUpdating || !accessibilityInput.trim()}
+                  onClick={addNeed}
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add
+                </Button>
+              </div>
+              <ChipList
+                items={accessibilityNeeds}
+                onRemove={removeNeed}
+                emptyLabel="No accessibility needs added."
+              />
+            </div>
+          </SettingsCard>
 
+          <SettingsCard
+            title="Additional notes"
+            description="Anything else contact teams should know."
+            footer={
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  className="cursor-pointer"
+                  disabled={isUpdating || !isDirty}
+                  onClick={() => {
+                    reset(defaultValues);
+                    setAccessibilityInput('');
+                  }}
+                >
+                  Reset
+                </Button>
+                <Button
+                  type="submit"
+                  size="md"
+                  className="cursor-pointer"
+                  disabled={isUpdating || !isDirty}
+                >
+                  {isUpdating ? 'Saving…' : 'Save changes'}
+                </Button>
+              </div>
+            }
+          >
+            <div className="py-4" data-field="communicationNotes">
+              <Controller
+                name="communicationNotes"
+                control={control}
+                render={({ field }) => (
+                  <RichTextField
+                    value={field.value || ''}
+                    onChange={field.onChange}
+                    placeholder="Best times to call, preferred formats, or other contact details"
+                    maxLength={NOTES_MAX}
+                    disabled={isUpdating}
+                    editorClassName={NOTES_EDITOR}
+                    showCount
+                  />
+                )}
+              />
+            </div>
+          </SettingsCard>
+        </form>
+      ) : null}
+    </ClientProfileShell>
+  );
+};
+
+export default Communication;

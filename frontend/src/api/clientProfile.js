@@ -278,6 +278,54 @@ export const getTeamPermissions = async () => {
   return response.data;
 };
 
+/**
+ * List pending team invitations
+ */
+export const listTeamInvitations = async () => {
+  const response = await api.get('/client/team/invitations');
+  return response.data;
+};
+
+/**
+ * Invite team member by email
+ */
+export const createTeamInvitation = async (payload) => {
+  const response = await api.post('/client/team/invitations', payload);
+  return response.data;
+};
+
+/**
+ * Accept a pending invitation (invitee)
+ */
+export const acceptTeamInvitation = async (id) => {
+  const response = await api.post(`/client/team/invitations/${id}/accept`);
+  return response.data;
+};
+
+/**
+ * Accept an email invite token (no prior account membership row)
+ */
+export const acceptTeamInviteToken = async (token) => {
+  const response = await api.post('/client/team/invitations/accept-token', { token });
+  return response.data;
+};
+
+/**
+ * Orgs where the current user is an active member
+ */
+export const listMyTeamMemberships = async () => {
+  const response = await api.get('/client/team/my-memberships');
+  return response.data;
+};
+
+/**
+ * Cancel a pending invitation
+ */
+export const cancelTeamInvitation = async (id) => {
+  const response = await api.delete(`/client/team/invitations/${id}`);
+  return response.data;
+};
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // ANALYTICS & INSIGHTS API (Read-Only)
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -311,6 +359,14 @@ export const getAuditLog = async (params = {}) => {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
+ * Get general settings summary
+ */
+export const getGeneralSettings = async () => {
+  const response = await api.get('/client/settings/general');
+  return response.data;
+};
+
+/**
  * Get consents
  */
 export const getConsents = async () => {
@@ -339,6 +395,30 @@ export const getLocaleSettings = async () => {
  */
 export const updateLocaleSettings = async (updates) => {
   const response = await api.patch('/client/settings/locale', updates);
+  return response.data;
+};
+
+/**
+ * Get notification preferences
+ */
+export const getNotificationPreferences = async () => {
+  const response = await api.get('/client/settings/notifications');
+  return response.data;
+};
+
+/**
+ * Update notification preferences (partial update)
+ */
+export const updateNotificationPreferences = async (updates) => {
+  const response = await api.patch('/client/settings/notifications', updates);
+  return response.data;
+};
+
+/**
+ * Change password while signed in
+ */
+export const updatePassword = async (payload) => {
+  const response = await api.patch('/auth/update-password', payload);
   return response.data;
 };
 

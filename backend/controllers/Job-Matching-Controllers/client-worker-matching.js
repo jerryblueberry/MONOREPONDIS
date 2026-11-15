@@ -51,6 +51,7 @@ const { logger } = require('../../config/logger');
 function calculateMatchScore(clientProfile, workerProfile) {
   let weightedScore = 0;
   let totalWeight = 0;
+  const mi = workerProfile.matchIndex || {};
   
   const breakdown = {
     skillsMatch: 0,
@@ -58,24 +59,38 @@ function calculateMatchScore(clientProfile, workerProfile) {
     experienceMatch: 0,
     availabilityMatch: 0,
     ratingMatch: 0,
-    verificationMatch: 0
+    verificationMatch: 0,
+    screeningMatch: 0,
   };
+  
+  // Prefer denormalized matchIndex; fall back to live profile fields
+  const workerSkills = mi.skillTags?.length
+    ? mi.skillTags
+    : (workerProfile.skillTags || []);
+  const workerSuburb = mi.suburb || workerProfile.availability?.suburb || '';
+  const workerDays = mi.availableDays?.length
+    ? mi.availableDays
+    : (workerProfile.availability?.customTimeSlots || []).map((s) => s.dayOfWeek);
+  const yearsExperience =
+    typeof mi.yearsExperience === 'number'
+      ? mi.yearsExperience
+      : calculateYearsFromWorkHistory(workerProfile.workHistory || []);
   
   // ─────────────────────────────────────────────────────────────
   // 1. SKILLS MATCH (Weight: 3.0 - Most Important)
   // ─────────────────────────────────────────────────────────────
   
   if (clientProfile.preferences?.supportCategories?.length > 0 && 
-      workerProfile.skillTags?.length > 0) {
+      workerSkills.length > 0) {
     
     const clientSkills = new Set(
       clientProfile.preferences.supportCategories.map(s => s.toLowerCase())
     );
-    const workerSkills = new Set(
-      workerProfile.skillTags.map(s => s.toLowerCase())
+    const workerSkillSet = new Set(
+      workerSkills.map(s => s.toLowerCase())
     );
     
-    const commonSkills = [...clientSkills].filter(s => workerSkills.has(s));
+    const commonSkills = [...clientSkills].filter(s => workerSkillSet.has(s));
     const skillScore = clientSkills.size > 0 
       ? (commonSkills.length / clientSkills.size) * 100 
       : 0;
@@ -89,16 +104,15 @@ function calculateMatchScore(clientProfile, workerProfile) {
   // 2. LOCATION MATCH (Weight: 2.5)
   // ─────────────────────────────────────────────────────────────
   
-  if (clientProfile.address?.suburb && workerProfile.availability?.suburb) {
+  if (clientProfile.address?.suburb && workerSuburb) {
     let locationScore = 0;
     
     const clientSuburb = clientProfile.address.suburb.toLowerCase();
-    const workerSuburb = workerProfile.availability.suburb.toLowerCase();
+    const suburb = workerSuburb.toLowerCase();
     
-    if (clientSuburb === workerSuburb) {
+    if (clientSuburb === suburb) {
       locationScore = 100; // Perfect match
-    } else if (clientProfile.address?.state && workerProfile.availability?.suburb) {
-      // Check if same state (partial match)
+    } else if (clientProfile.address?.state) {
       locationScore = 50;
     } else {
       locationScore = 25; // Different area but available
@@ -115,14 +129,10 @@ function calculateMatchScore(clientProfile, workerProfile) {
   
   let experienceScore = 50; // Default neutral
   
-  if (workerProfile.workHistory?.length > 0) {
-    const yearsExperience = calculateYearsFromWorkHistory(workerProfile.workHistory);
-    
-    if (yearsExperience >= 5) experienceScore = 100;
-    else if (yearsExperience >= 3) experienceScore = 85;
-    else if (yearsExperience >= 1) experienceScore = 70;
-    else experienceScore = 50;
-  }
+  if (yearsExperience >= 5) experienceScore = 100;
+  else if (yearsExperience >= 3) experienceScore = 85;
+  else if (yearsExperience >= 1) experienceScore = 70;
+  else if (yearsExperience > 0) experienceScore = 50;
   
   breakdown.experienceMatch = experienceScore;
   weightedScore += experienceScore * 1.5;
@@ -133,16 +143,14 @@ function calculateMatchScore(clientProfile, workerProfile) {
   // ─────────────────────────────────────────────────────────────
   
   if (clientProfile.preferences?.availability?.length > 0 &&
-      workerProfile.availability?.customTimeSlots?.length > 0) {
+      workerDays.length > 0) {
     
     const clientDays = new Set(
       clientProfile.preferences.availability.map(a => a.day)
     );
-    const workerDays = new Set(
-      workerProfile.availability.customTimeSlots.map(s => s.dayOfWeek)
-    );
+    const workerDaySet = new Set(workerDays);
     
-    const commonDays = [...clientDays].filter(d => workerDays.has(d));
+    const commonDays = [...clientDays].filter(d => workerDaySet.has(d));
     const availabilityScore = clientDays.size > 0
       ? (commonDays.length / clientDays.size) * 100
       : 100;
@@ -195,6 +203,33 @@ function calculateMatchScore(clientProfile, workerProfile) {
   breakdown.verificationMatch = verificationScore;
   weightedScore += verificationScore * 0.5;
   totalWeight += 0.5;
+
+  // ─────────────────────────────────────────────────────────────
+  // 7. SCREENING / CERT SIGNALS (Weight: 1.0)
+  // ─────────────────────────────────────────────────────────────
+  let screeningScore = 40;
+  if (mi.hasNdisScreening) screeningScore += 30;
+  if (mi.hasPoliceCheck) screeningScore += 20;
+  if (mi.hasWwcc) screeningScore += 10;
+  // Expired screening soft-penalises
+  if (mi.screeningExpiry && new Date(mi.screeningExpiry) < new Date()) {
+    screeningScore = Math.max(0, screeningScore - 40);
+  }
+  breakdown.screeningMatch = Math.min(100, screeningScore);
+  weightedScore += breakdown.screeningMatch * 1.0;
+  totalWeight += 1.0;
+
+  // Cultural / gender prefs only when client consented to data sharing (APP)
+  const canUseSensitivePrefs = clientProfile.consents?.dataSharing === true;
+
+  if (
+    canUseSensitivePrefs &&
+    clientProfile.preferences?.preferredGender &&
+    clientProfile.preferences.preferredGender !== 'any'
+  ) {
+    // Soft boost reserved — consent-gated; do not expose or hard-filter without consent
+    breakdown.screeningMatch = breakdown.screeningMatch; // keep shape stable
+  }
   
   // ─────────────────────────────────────────────────────────────
   // FINAL SCORE
@@ -210,8 +245,10 @@ function calculateMatchScore(clientProfile, workerProfile) {
       experienceMatch: Math.round(breakdown.experienceMatch * 10) / 10,
       availabilityMatch: Math.round(breakdown.availabilityMatch * 10) / 10,
       ratingMatch: Math.round(breakdown.ratingMatch * 10) / 10,
-      verificationMatch: Math.round(breakdown.verificationMatch * 10) / 10
-    }
+      verificationMatch: Math.round(breakdown.verificationMatch * 10) / 10,
+      screeningMatch: Math.round(breakdown.screeningMatch * 10) / 10,
+    },
+    matchabilityScore: mi.matchabilityScore ?? null,
   };
 }
 
@@ -240,24 +277,40 @@ function calculateYearsFromWorkHistory(workHistory) {
  * @returns {Object} Sanitized worker data
  */
 function sanitizeWorkerData(worker) {
+  const mi = worker.matchIndex || {};
+  const userId =
+    worker.user?._id
+    || worker.user
+    || worker.userId
+    || null;
   return {
     _id: worker._id,
+    userId: userId ? String(userId) : null,
     user: {
       // Use denormalized fields first (faster), fallback to populated user
+      _id: userId ? String(userId) : undefined,
       firstName: worker.firstName || worker.user?.firstName,
       lastName: worker.lastName || worker.user?.lastName,
       profilePicture: worker.user?.profilePicture
       // NO email, phone, or other contact info
     },
     biography: worker.biography,
-    skillTags: worker.skillTags,
-    expectedHourlyRate: worker.expectedHourlyRate,
-    languages: worker.languages,
+    skillTags: mi.skillTags?.length ? mi.skillTags : worker.skillTags,
+    expectedHourlyRate: mi.expectedHourlyRate ?? worker.expectedHourlyRate,
+    languages: mi.languages?.length ? mi.languages : worker.languages,
     availability: {
-      suburb: worker.availability?.suburb,
-      kmWillingToTravel: worker.availability?.kmWillingToTravel,
-      customTimeSlots: worker.availability?.customTimeSlots
+      suburb: mi.suburb || worker.availability?.suburb,
+      kmWillingToTravel: mi.kmWillingToTravel ?? worker.availability?.kmWillingToTravel,
+      customTimeSlots: worker.availability?.customTimeSlots,
+      availableDays: mi.availableDays || [],
     },
+    screening: {
+      hasNdisScreening: !!mi.hasNdisScreening,
+      hasPoliceCheck: !!mi.hasPoliceCheck,
+      hasWwcc: !!mi.hasWwcc,
+      screeningExpired: !!(mi.screeningExpiry && new Date(mi.screeningExpiry) < new Date()),
+    },
+    matchabilityScore: mi.matchabilityScore ?? null,
     verificationStatus: worker.verificationStatus,
     ratings: worker.ratings,
     profileCompleteness: worker.profileCompleteness,
@@ -283,6 +336,21 @@ exports.getWorkers = async (req, res, next) => {
     if (!clientProfile) {
       return next(new AppError('Client profile not found', 404));
     }
+
+    // Matching unlocks after client verification (product gate)
+    const clientStatus = String(clientProfile.status || '').toLowerCase();
+    const clientVerified =
+      clientStatus === 'verified' ||
+      clientStatus === 'active' ||
+      clientProfile.isVerified === true;
+    if (!clientVerified) {
+      return next(
+        new AppError(
+          'Complete client verification before browsing the talent pool',
+          403
+        )
+      );
+    }
     
     // ─────────────────────────────────────────────────────────────
     // PARSE QUERY PARAMETERS
@@ -296,6 +364,9 @@ exports.getWorkers = async (req, res, next) => {
       location = '',
       minRating = 0,
       maxHourlyRate = null,
+      requireNdisScreening = '',
+      requirePoliceCheck = '',
+      requireWwcc = '',
       sortBy = 'relevance',
       sortOrder = 'desc'
     } = req.query;
@@ -412,9 +483,16 @@ exports.getWorkers = async (req, res, next) => {
       }
     }
     
-    // Location filter (optional - refines by suburb)
+    // Location filter (optional - refines by suburb); prefer matchIndex
     if (location) {
-      query['availability.suburb'] = { $regex: location, $options: 'i' };
+      query.$and = (query.$and || []).concat([
+        {
+          $or: [
+            { 'matchIndex.suburb': { $regex: location, $options: 'i' } },
+            { 'availability.suburb': { $regex: location, $options: 'i' } },
+          ],
+        },
+      ]);
     }
     
     // Rating filter (optional - show only highly rated)
@@ -425,7 +503,35 @@ exports.getWorkers = async (req, res, next) => {
     // Hourly rate filter (optional - budget constraint)
     // ONLY apply if value is reasonable (not 0 or too low)
     if (maxHourlyRate && parseFloat(maxHourlyRate) > 0) {
-      query.expectedHourlyRate = { $lte: parseFloat(maxHourlyRate) };
+      query.$and = (query.$and || []).concat([
+        {
+          $or: [
+            { 'matchIndex.expectedHourlyRate': { $lte: parseFloat(maxHourlyRate) } },
+            { expectedHourlyRate: { $lte: parseFloat(maxHourlyRate) } },
+          ],
+        },
+      ]);
+    }
+
+    // Hard screening filters via matchIndex
+    if (String(requireNdisScreening) === 'true') {
+      query['matchIndex.hasNdisScreening'] = true;
+      // Eligibility: exclude expired screening when requiring NDIS
+      query.$and = (query.$and || []).concat([
+        {
+          $or: [
+            { 'matchIndex.screeningExpiry': null },
+            { 'matchIndex.screeningExpiry': { $exists: false } },
+            { 'matchIndex.screeningExpiry': { $gt: new Date() } },
+          ],
+        },
+      ]);
+    }
+    if (String(requirePoliceCheck) === 'true') {
+      query['matchIndex.hasPoliceCheck'] = true;
+    }
+    if (String(requireWwcc) === 'true') {
+      query['matchIndex.hasWwcc'] = true;
     }
     
     logger.debug('Worker query built', { query, clientId: clientProfile._id });

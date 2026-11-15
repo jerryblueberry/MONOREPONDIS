@@ -427,7 +427,22 @@ exports.updatePreferences = async (req, res, next) => {
           notes: z.string().trim().optional(),
         }).optional(),
         religiousConsiderations: z.object({
-          faith: z.string().trim().optional(),
+          faith: z.preprocess((value) => {
+            if (value == null || value === '') return undefined;
+            if (Array.isArray(value)) {
+              return value
+                .flatMap((item) => String(item).split(','))
+                .map((item) => item.trim())
+                .filter(Boolean);
+            }
+            if (typeof value === 'string') {
+              return value
+                .split(',')
+                .map((item) => item.trim())
+                .filter(Boolean);
+            }
+            return value;
+          }, z.array(z.string().trim()).optional()),
           observances: z.array(z.string().trim()).optional(),
           genderSensitivity: z.boolean().optional(),
           notes: z.string().trim().optional(),

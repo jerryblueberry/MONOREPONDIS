@@ -92,6 +92,49 @@ const localeSettingsSchema = z
 	})
 	.optional();
 
+const timeHmSchema = z
+	.string()
+	.trim()
+	.regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:mm (24-hour)');
+
+/**
+ * Notification preferences (channel/event toggles + quiet hours)
+ */
+const notificationPreferencesSchema = z
+	.object({
+		email: z
+			.object({
+				sessionReminders: z.boolean().optional(),
+				timesheetUpdates: z.boolean().optional(),
+				progressNoteUpdates: z.boolean().optional(),
+				matchingAlerts: z.boolean().optional(),
+				documentAlerts: z.boolean().optional(),
+				billingAlerts: z.boolean().optional(),
+				marketing: z.boolean().optional(),
+			})
+			.optional(),
+		sms: z
+			.object({
+				sessionReminders: z.boolean().optional(),
+				urgentAlerts: z.boolean().optional(),
+			})
+			.optional(),
+		inApp: z
+			.object({
+				enabled: z.boolean().optional(),
+			})
+			.optional(),
+		quietHours: z
+			.object({
+				enabled: z.boolean().optional(),
+				start: timeHmSchema.optional(),
+				end: timeHmSchema.optional(),
+			})
+			.optional(),
+		updatedAt: optionalDateSchema,
+	})
+	.optional();
+
 /**
  * Care plan summary schema
  */
@@ -156,6 +199,7 @@ const enterpriseFieldsUpdateSchema = z.object({
 	engagementMetrics: engagementMetricsSchema,
 	consents: consentsSchema,
 	localeSettings: localeSettingsSchema,
+	notificationPreferences: notificationPreferencesSchema,
 	carePlanSummary: carePlanSummarySchema,
 	aiMetadata: aiMetadataSchema,
 });
@@ -179,6 +223,10 @@ const localeSettingsUpdateSchema = z.object({
 	localeSettings: localeSettingsSchema,
 });
 
+const notificationPreferencesUpdateSchema = z.object({
+	notificationPreferences: notificationPreferencesSchema,
+});
+
 const carePlanSummaryUpdateSchema = z.object({
 	carePlanSummary: carePlanSummarySchema,
 });
@@ -193,6 +241,7 @@ module.exports = {
 	engagementMetricsSchema,
 	consentsSchema,
 	localeSettingsSchema,
+	notificationPreferencesSchema,
 	carePlanSummarySchema,
 	aiMetadataSchema,
 	enterpriseFieldsUpdateSchema,
@@ -200,6 +249,7 @@ module.exports = {
 	billingPreferencesUpdateSchema,
 	consentsUpdateSchema,
 	localeSettingsUpdateSchema,
+	notificationPreferencesUpdateSchema,
 	carePlanSummaryUpdateSchema,
 	aiMetadataUpdateSchema,
 };

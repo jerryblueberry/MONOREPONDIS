@@ -23,6 +23,7 @@ import { Button } from '../ui/button/button';
 import { Checkbox } from '../ui/checkbox/checkbox';
 import { DateField } from '../ui/fields/DateField';
 import { Input } from '../ui/input/input';
+import { StatusBanner } from '../ClientComponents/ClientSettings/SettingsPrimitives';
 
 const fieldClassName = 'mt-1.5 w-full bg-bg-secondary focus-within:bg-bg-primary';
 
@@ -269,7 +270,9 @@ const HealthInformation = ({ onComplete, onError }) => {
       healthClearanceDate: source?.hasHealthClearance
         ? (source?.healthClearanceDate || null)
         : null,
-      clearanceNotes: (source?.clearanceNotes || '').trim() || null,
+      clearanceNotes: (
+        source?.clearanceNotes || source?.healthClearanceNotes || ''
+      ).trim() || null,
       canLiftPatients: source?.canLiftPatients ?? null,
       requiresSpecialAccommodation: source?.requiresSpecialAccommodation ?? null,
     };
@@ -484,6 +487,11 @@ const HealthInformation = ({ onComplete, onError }) => {
         noValidate
         className="flex w-full min-h-0 flex-1 flex-col gap-4"
       >
+        <StatusBanner variant="info" title="Safety and capacity">
+          Answer honestly — lifting ability and vaccination status help match suitable jobs.
+          Free-text medical notes stay private from clients.
+        </StatusBanner>
+
         <div className="grid items-start gap-4 md:grid-cols-2">
           <Section
             id="medical-conditions"

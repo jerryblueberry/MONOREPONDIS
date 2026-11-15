@@ -8,12 +8,14 @@ import {
   History,
   LayoutDashboard,
   LogOut,
+  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
   User
 } from 'lucide-react';
 import { Badge } from '../../../ui/badge';
+import { SignOutConfirmDialog } from '../../../common/SignOutConfirmDialog';
 import { useAuth } from '../../../../hooks/useAuth';
 import { useUnreadCount } from '../../../../hooks/useNotifications';
 import { useOnboardingQuery } from '../../../../stores/useOnboardingStore';
@@ -26,6 +28,7 @@ const NAV = [
   { id: 'certifications', label: 'Certifications', icon: ShieldCheck, path: '/my-certifications' },
   { id: 'workHistory', label: 'Work History', icon: History, path: '/work-history' },
   { id: 'timesheet', label: 'Time Sheet', icon: Clock, path: '/worker/timesheets' },
+  { id: 'messages', label: 'Messages', icon: MessageSquare, path: '/worker/messages' },
   { id: 'notifications', label: 'Notifications', icon: Bell, path: '/notifications' }
 ];
 
@@ -56,12 +59,14 @@ const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true
     }
   });
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const showLabels = isNarrow ? overlayOpen : !collapsed;
 
+  // Navbar owns the poll; sidebar only reads the shared cache.
   const { data: unreadData } = useUnreadCount({
-    refetchInterval: 60_000,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
     refetchOnMount: false,
     enabled: Boolean(auth?.user),
   });
@@ -103,16 +108,20 @@ const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true
 
   const go = async (item) => {
     if (isNarrow) setOverlayOpen(false);
-    if (item.id === 'logout') {
-      try {
-        await auth?.signOut?.(false);
-      } catch {
-        // Still leave the session screen if the request fails.
-      }
-      navigate('/', { replace: true });
-      return;
-    }
     if (item.path) navigate(item.path);
+  };
+
+  const confirmSignOut = async () => {
+    setSigningOut(true);
+    if (isNarrow) setOverlayOpen(false);
+    try {
+      await auth?.signOut?.(false);
+    } catch {
+      // Still leave the session screen if the request fails.
+    }
+    setSignOutOpen(false);
+    setSigningOut(false);
+    navigate('/', { replace: true });
   };
 
   const toggleSidebar = (event) => {
@@ -161,34 +170,18 @@ const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true
         }`}
         aria-label="Worker navigation"
       >
-        <div className={`flex border-b border-border-default py-3 ${showLabels ? 'items-center gap-3 px-3' : 'flex-col items-center gap-2 px-3'}`}>
-          <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-bg-secondary">
-            {photoUrl ? (
-              <img
-                src={photoUrl}
-                alt=""
-                className="h-full w-full object-cover"
-                onError={(event) => {
-                  event.currentTarget.style.display = 'none';
-                  const fallback = event.currentTarget.nextElementSibling;
-                  if (fallback) fallback.hidden = false;
-                }}
-              />
-            ) : null}
-            <div
-              hidden={Boolean(photoUrl)}
-              className="flex h-full w-full items-center justify-center text-body-sm font-medium text-fg-primary"
-              aria-hidden="true"
-            >
-              {initials}
+        <div
+          className={`flex border-b border-border-default px-3 py-3 ${
+            showLabels ? 'items-center gap-2' : 'flex-col items-center gap-2'
+          }`}
+        >
+          {showLabels ? (
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <Badge variant="gray" fill="subtle" size="lg">
+                Worker
+              </Badge>
             </div>
-          </div>
-          {showLabels && (
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-body-md font-medium text-fg-primary">{name}</p>
-              <p className="truncate text-body-sm text-fg-secondary">Worker</p>
-            </div>
-          )}
+          ) : null}
           <button
             type="button"
             className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-fg-secondary hover:bg-bg-secondary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
@@ -196,7 +189,11 @@ const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true
             aria-expanded={showLabels}
             onClick={toggleSidebar}
           >
-            {showLabels ? <PanelLeftClose className="h-4 w-4" aria-hidden="true" /> : <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />}
+            {showLabels ? (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
         </div>
 
@@ -205,24 +202,34 @@ const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true
             {NAV.map((item) => {
               const Icon = item.icon;
               const selected = selectedId === item.id;
+              const isNotifications = item.id === 'notifications';
               const countLabel = unreadCount > 99 ? '99+' : String(unreadCount);
               return (
                 <li key={item.id}>
                   <button
                     type="button"
                     className={itemClass(selected, !showLabels)}
-                    aria-label={item.id === 'notifications' ? `${item.label}, ${unreadCount} unread` : item.label}
+                    aria-label={
+                      isNotifications && unreadCount > 0
+                        ? `${item.label}, ${unreadCount} unread`
+                        : item.label
+                    }
                     aria-current={selected ? 'page' : undefined}
                     title={showLabels ? undefined : item.label}
                     onClick={() => go(item)}
                   >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span className="relative inline-flex shrink-0">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      {isNotifications && !showLabels && unreadCount > 0 ? (
+                        <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-bg-error-solid" aria-hidden="true" />
+                      ) : null}
+                    </span>
                     {showLabels && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
-                    {item.id === 'notifications' && showLabels && (
-                      <Badge variant={unreadCount > 0 ? 'error' : 'gray'} size="lg" className="tabular-nums">
+                    {isNotifications && showLabels && unreadCount > 0 ? (
+                      <Badge variant="error" size="lg" className="tabular-nums">
                         {countLabel}
                       </Badge>
-                    )}
+                    ) : null}
                   </button>
                 </li>
               );
@@ -231,6 +238,38 @@ const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true
         </nav>
 
         <div className="border-t border-border-default p-3">
+          <div
+            className={`mb-2 flex border-b border-border-default pb-3 ${
+              showLabels ? 'items-center gap-3 px-1' : 'justify-center'
+            }`}
+          >
+            <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full bg-bg-secondary ring-1 ring-border-default">
+              {photoUrl ? (
+                <img
+                  src={photoUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                  onError={(event) => {
+                    event.currentTarget.style.display = 'none';
+                    const fallback = event.currentTarget.nextElementSibling;
+                    if (fallback) fallback.hidden = false;
+                  }}
+                />
+              ) : null}
+              <div
+                hidden={Boolean(photoUrl)}
+                className="flex h-full w-full items-center justify-center text-body-sm font-medium text-fg-primary"
+                aria-hidden="true"
+              >
+                {initials}
+              </div>
+            </div>
+            {showLabels ? (
+              <p className="min-w-0 flex-1 truncate text-body-md font-medium text-fg-primary" title={name}>
+                {name}
+              </p>
+            ) : null}
+          </div>
           <button
             type="button"
             className={`flex w-full cursor-pointer items-center rounded-sm py-2 text-body-sm font-medium text-fg-error hover:bg-bg-error-subtle focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] ${
@@ -238,13 +277,20 @@ const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true
             }`}
             aria-label="Sign Out"
             title={showLabels ? undefined : 'Sign Out'}
-            onClick={() => go({ id: 'logout' })}
+            onClick={() => setSignOutOpen(true)}
           >
             <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
             {showLabels && 'Sign Out'}
           </button>
         </div>
       </aside>
+
+      <SignOutConfirmDialog
+        open={signOutOpen}
+        onOpenChange={setSignOutOpen}
+        confirming={signingOut}
+        onConfirm={confirmSignOut}
+      />
     </>
   );
 };

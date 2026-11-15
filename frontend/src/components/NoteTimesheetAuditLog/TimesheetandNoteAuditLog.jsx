@@ -1,169 +1,104 @@
-import React, { useEffect, useState } from "react";
-import {
-  Timeline,
-  TimelineItem,
-  TimelineSeparator,
-  TimelineConnector,
-  TimelineContent,
-  TimelineDot,
-  TimelineOppositeContent,
-} from "@mui/lab";
-import { Typography, Box, Paper, Divider } from "@mui/material";
-import { CheckCircle, Edit, Delete, Add } from "@mui/icons-material";
-import dayjs from "dayjs";
-import api from "../../api/axios";
-import { useOnboardingQuery } from '../../stores/useOnboardingStore';
+import PropTypes from 'prop-types';
+import dayjs from 'dayjs';
+import { Badge } from '../ui/badge';
 
-const actionIcons = {
-  created: <Add color="success" fontSize="small" />,
-  updated: <Edit color="primary" fontSize="small" />,
-  submitted: <CheckCircle color="info" fontSize="small" />,
-  approved: <CheckCircle color="success" fontSize="small" />,
-  rejected: <Delete color="error" fontSize="small" />,
-  shared: <Add color="warning" fontSize="small" />,
-  status_changed: <Edit color="secondary" fontSize="small" />,
-  deleted: <Delete color="error" fontSize="small" />,
+const ACTION_VARIANT = {
+  created: 'success',
+  updated: 'brand',
+  submitted: 'brand',
+  approved: 'success',
+  rejected: 'error',
+  returned: 'warning',
+  deleted: 'error',
+  archived: 'gray',
+  addendum: 'warning',
+  shared: 'warning',
+  status_changed: 'warning',
+  reviewed: 'warning',
+  read: 'gray',
+  acknowledged: 'success',
+  clocked_in: 'brand',
+  clocked_out: 'brand',
+  break_added: 'gray',
+  break_removed: 'gray',
 };
 
-const TimesheetandNoteAuditLog = ({progressNotes}) => {
-  const [logs, setLogs] = useState([]);
-  const { data: onboardingData, isLoading: isOnboardingLoading } = useOnboardingQuery();
-  console.log('AudtiLogs',progressNotes?.auditLogs);
+const labelize = (value) =>
+  String(value || '')
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 
-  useEffect(() => {
-    const fetchLogForNoteById = async () => {
-      try {
-        const response = await api.get(
-          "/progress-note/68af49d7969471fe5a9f5d24/audit-logs"
-        );
-        setLogs(response?.data);
-      } catch (error) {
-        console.error("Error Fetching Audit Log");
-      }
-    };
-    fetchLogForNoteById();
-  }, []);
+const entityLabel = (log) => {
+  if (log.entityType === 'ProgressNote') return 'Progress note';
+  if (log.entityType === 'Timesheet') return 'Timesheet';
+  return null;
+};
 
-  if (!logs || logs?.data?.logs?.length === 0) {
+/**
+ * Activity timeline for timesheet and/or progress-note audit events.
+ */
+const TimesheetandNoteAuditLog = ({
+  auditLogs = [],
+  progressNotes,
+  emptyLabel = 'No activity yet.',
+}) => {
+  const logs = Array.isArray(auditLogs) && auditLogs.length > 0
+    ? auditLogs
+    : progressNotes?.auditLogs || [];
+
+  if (!logs.length) {
     return (
-      <Typography
-        variant="body2"
-        sx={{ p: 2, textAlign: "center", color: "text.secondary" }}
-      >
-        No audit logs found.
-      </Typography>
+      <p className="rounded-sm border border-dashed border-border-default px-3 py-4 text-center text-body-sm text-fg-secondary">
+        {emptyLabel}
+      </p>
     );
   }
 
   return (
-    <Box
-      sx={{
-        width: "100%",
-        maxHeight: "80vh",
-        overflowY: "auto",
-        pr: 1,
-      }}
-    >
-      <Timeline
-        sx={{
-          p: 0,
-          m: 0,
-          "& .MuiTimelineOppositeContent-root": {
-            flex: 0.25,
-            paddingRight: 1,
-          },
-          "& .MuiTimelineContent-root": {
-            py: 0.5,
-          },
-        }}
-      >
-        {progressNotes?.auditLogs?.map((log, index) => (
-          <TimelineItem
-            sx={{ p: 0 }}
-            key={log._id || index}
+    <ol className="flex flex-col gap-3">
+      {logs.map((log) => {
+        const actor =
+          log.createdBy?.name ||
+          [log.createdBy?.firstName, log.createdBy?.lastName].filter(Boolean).join(' ') ||
+          log.createdBy?.email ||
+          'System';
+        const entity = entityLabel(log);
+
+        return (
+          <li
+            key={log._id || `${log.entityType}-${log.action}-${log.createdAt}`}
+            className="rounded-sm border border-border-default bg-bg-primary px-3 py-3"
           >
-            {/* Left side - timestamp & user */}
-            <TimelineOppositeContent>
-              <Typography
-                variant="caption"
-                color="text.secondary"
-                sx={{ fontWeight: 500 }}
-              >
-                {dayjs(log.createdAt).format("DD MMM YYYY, hh:mm A")}
-              </Typography>
-              <Typography
-                variant="caption"
-                sx={{ display: "block", color: "text.disabled" }}
-              >
-                {log.createdBy?.email || "Unknown"}
-              </Typography>
-            </TimelineOppositeContent>
-
-            {/* Middle separator with icon */}
-            <TimelineSeparator>
-              <TimelineDot
-                sx={{ boxShadow: 1, bgcolor: "background.paper", p: 0.5 }}
-              >
-                {actionIcons[log.action] || <Edit fontSize="small" />}
-              </TimelineDot>
-              {index !== logs?.data?.logs?.length - 1 && <TimelineConnector />}
-            </TimelineSeparator>
-
-            {/* Right side - content */}
-            <TimelineContent sx={{ width: "100%" }}>
-              <Paper
-                variant="outlined"
-                sx={{
-                  p: 1.5,
-                  bgcolor: "background.default",
-                  borderRadius: 2,
-                  mb: 1,
-                }}
-              >
-                <Typography
-                  variant="subtitle2"
-                  sx={{ fontWeight: 600, color: "text.primary" }}
-                >
-                  {log.action.toUpperCase()}
-                </Typography>
-                <Typography
-                  variant="body2"
-                  sx={{ mt: 0.5, color: "text.secondary" }}
-                >
-                  {log.description}
-                </Typography>
-                {/* No need for the  */}
-                {/* {log.changes &&
-                  Object.keys(log.changes).length > 0 && (
-                    <Box
-                      sx={{
-                        mt: 1,
-                        pl: 1.5,
-                        borderLeft: "2px solid",
-                        borderColor: "divider",
-                      }}
-                    >
-                      {Object.entries(log.changes).map(([key, value]) => (
-                        <Typography
-                          key={key}
-                          variant="caption"
-                          display="block"
-                          sx={{ color: "text.secondary" }}
-                        >
-                          <strong>{key}:</strong>{" "}
-                          {JSON.stringify(value)}
-                        </Typography>
-                      ))}
-                    </Box>
-                  )} */}
-              </Paper>
-              <Divider sx={{ mb: 1 }} />
-            </TimelineContent>
-          </TimelineItem>
-        ))}
-      </Timeline>
-    </Box>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant={ACTION_VARIANT[log.action] || 'gray'} size="lg">
+                  {labelize(log.action)}
+                </Badge>
+                {entity ? (
+                  <Badge variant="gray" size="lg" fill="subtle">
+                    {entity}
+                  </Badge>
+                ) : null}
+              </div>
+              <p className="text-body-sm text-fg-tertiary">
+                {log.createdAt ? dayjs(log.createdAt).format('MMM D, YYYY h:mm A') : '—'}
+              </p>
+            </div>
+            <p className="mt-2 text-body-sm text-fg-primary">
+              {log.description || labelize(log.action)}
+            </p>
+            <p className="mt-1 text-body-sm text-fg-secondary">By {actor}</p>
+          </li>
+        );
+      })}
+    </ol>
   );
+};
+
+TimesheetandNoteAuditLog.propTypes = {
+  auditLogs: PropTypes.array,
+  progressNotes: PropTypes.object,
+  emptyLabel: PropTypes.string,
 };
 
 export default TimesheetandNoteAuditLog;

@@ -2,9 +2,11 @@ import {
   Bell,
   Briefcase,
   CheckCircle2,
+  ClipboardList,
   CreditCard,
   FileText,
   Info,
+  NotebookPen,
 } from 'lucide-react';
 
 export const NOTIFICATION_TYPE_FILTER_OPTIONS = [
@@ -14,6 +16,8 @@ export const NOTIFICATION_TYPE_FILTER_OPTIONS = [
   { value: 'document-verification', label: 'Documents' },
   { value: 'certificate-status', label: 'Certificate status' },
   { value: 'certificate-expiry', label: 'Certificate expiry' },
+  { value: 'timesheet-update', label: 'Timesheets' },
+  { value: 'progress-note-update', label: 'Progress notes' },
   { value: 'payment', label: 'Payments' },
   { value: 'message', label: 'Messages' },
   { value: 'system', label: 'System' },
@@ -39,6 +43,10 @@ export function getTypeBadgeVariant(type) {
     case 'job-update':
     case 'message':
       return 'brand';
+    case 'timesheet-update':
+      return 'brand';
+    case 'progress-note-update':
+      return 'success';
     case 'certificate-status':
     case 'certificate-expiry':
       return 'warning';
@@ -72,6 +80,8 @@ const iconToneClass = {
   'document-verification': 'text-fg-secondary',
   'certificate-status': 'text-fg-warning',
   'certificate-expiry': 'text-fg-warning',
+  'timesheet-update': 'text-fg-brand',
+  'progress-note-update': 'text-fg-success',
   payment: 'text-fg-warning',
   message: 'text-fg-brand',
   system: 'text-fg-secondary',
@@ -87,6 +97,10 @@ export function NotificationTypeIcon({ type, className = 'h-4 w-4 shrink-0' }) {
       return <CheckCircle2 className={combined} aria-hidden="true" />;
     case 'job-update':
       return <Briefcase className={combined} aria-hidden="true" />;
+    case 'timesheet-update':
+      return <ClipboardList className={combined} aria-hidden="true" />;
+    case 'progress-note-update':
+      return <NotebookPen className={combined} aria-hidden="true" />;
     case 'document-verification':
     case 'certificate-status':
     case 'certificate-expiry':

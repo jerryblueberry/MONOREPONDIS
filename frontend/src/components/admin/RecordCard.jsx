@@ -70,8 +70,8 @@ export const RecordTabs = ({ label, tabs, value, onChange }) => (
           role="tab"
           aria-selected={selected}
           className={selected
-            ? '-mb-px inline-flex h-11 shrink-0 cursor-pointer items-center border-b-2 border-border-brand px-4 text-body-sm font-medium text-fg-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]'
-            : '-mb-px inline-flex h-11 shrink-0 cursor-pointer items-center border-b-2 border-transparent px-4 text-body-sm text-fg-secondary hover:border-border-strong hover:text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]'}
+            ? '-mb-px inline-flex h-12 shrink-0 cursor-pointer items-center border-b-2 border-border-brand px-4 text-body-sm font-medium text-fg-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]'
+            : '-mb-px inline-flex h-12 shrink-0 cursor-pointer items-center border-b-2 border-transparent px-4 text-body-sm text-fg-secondary hover:border-border-strong hover:text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]'}
           onClick={() => onChange(index)}
         >
           {tab}
@@ -81,5 +81,12 @@ export const RecordTabs = ({ label, tabs, value, onChange }) => (
   </div>
 );
 
-export const selectClass =
-  'h-10 w-full appearance-none rounded-sm border border-border-default bg-bg-elevated pl-3 pr-10 text-body-sm text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:text-fg-disabled';
+/** Shared chrome for directory/filter rows — same height and fill as Input/DateField md. */
+export const filterFieldClass =
+  'h-10 w-full rounded-sm border border-border-default bg-bg-secondary px-3 text-body-sm text-fg-primary placeholder:text-fg-tertiary transition-colors hover:border-border-strong focus-visible:border-border-brand focus-visible:bg-bg-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border-disabled disabled:bg-bg-disabled disabled:text-fg-disabled';
+
+export const filterSelectClass =
+  'h-10 w-full cursor-pointer appearance-none rounded-sm border border-border-default bg-bg-secondary pl-3 pr-10 text-body-sm text-fg-primary transition-colors hover:border-border-strong focus-visible:border-border-brand focus-visible:bg-bg-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:border-border-disabled disabled:bg-bg-disabled disabled:text-fg-disabled';
+
+/** @deprecated Prefer filterSelectClass for filter bars; kept for existing detail selects. */
+export const selectClass = filterSelectClass;

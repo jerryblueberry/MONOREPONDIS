@@ -374,6 +374,32 @@ const User = require('./user-model');
 			],
 
 			/**
+			 * Email invitations for people who do not yet have an account.
+			 * Accept via token after they register/login with the same email.
+			 */
+			pendingEmailInvitations: [
+				{
+					email: { type: String, required: true, trim: true, lowercase: true },
+					role: {
+						type: String,
+						enum: ['owner', 'manager', 'staff', 'viewer'],
+						default: 'staff',
+					},
+					permissions: {
+						canEditProfile: { type: Boolean, default: false },
+						canPostJobs: { type: Boolean, default: false },
+						canManageWorkers: { type: Boolean, default: false },
+						canViewDocuments: { type: Boolean, default: true },
+						canManageTeam: { type: Boolean, default: false },
+					},
+					tokenHash: { type: String, required: true, select: false },
+					invitedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+					invitedAt: { type: Date, default: Date.now },
+					expiresAt: { type: Date, required: true },
+				},
+			],
+
+			/**
 			 * Change History & Field-Level Audit Trail
 			 * Tracks per-field changes for detailed accountability and compliance
 			 * Useful for admin dashboards showing "profile change history" or compliance audits
@@ -455,6 +481,35 @@ const User = require('./user-model');
 					default: 'DD/MM/YYYY',
 					trim: true,
 				}, // Date format preference
+			},
+
+			/**
+			 * Notification channel preferences (settings).
+			 * Distinct from inbox read-state — controls what the client wants to receive.
+			 */
+			notificationPreferences: {
+				email: {
+					sessionReminders: { type: Boolean, default: true },
+					timesheetUpdates: { type: Boolean, default: true },
+					progressNoteUpdates: { type: Boolean, default: true },
+					matchingAlerts: { type: Boolean, default: true },
+					documentAlerts: { type: Boolean, default: true },
+					billingAlerts: { type: Boolean, default: true },
+					marketing: { type: Boolean, default: false },
+				},
+				sms: {
+					sessionReminders: { type: Boolean, default: false },
+					urgentAlerts: { type: Boolean, default: true },
+				},
+				inApp: {
+					enabled: { type: Boolean, default: true },
+				},
+				quietHours: {
+					enabled: { type: Boolean, default: false },
+					start: { type: String, default: '21:00', trim: true },
+					end: { type: String, default: '07:00', trim: true },
+				},
+				updatedAt: { type: Date, default: Date.now },
 			},
 
 			/**
@@ -657,7 +712,23 @@ const User = require('./user-model');
 					// Religious Considerations: Important for respectful service delivery
 					// Helps match workers who understand specific faith requirements
 					religiousConsiderations: {
-						faith: { type: String, trim: true }, // e.g., "Christian", "Muslim", "Jewish", "Hindu", "Buddhist"
+						// Array of faiths; setter accepts legacy comma-separated string
+						faith: {
+							type: [{ type: String, trim: true }],
+							set(value) {
+								if (value == null || value === '') return [];
+								if (Array.isArray(value)) {
+									return value
+										.flatMap((item) => String(item).split(','))
+										.map((item) => item.trim())
+										.filter(Boolean);
+								}
+								return String(value)
+									.split(',')
+									.map((item) => item.trim())
+									.filter(Boolean);
+							},
+						},
 						observances: [{ type: String, trim: true }], // e.g., ["Friday prayers", "Ramadan", "Sabbath"]
 						genderSensitivity: { type: Boolean, default: false }, // Gender-specific care requirements
 						notes: { type: String, trim: true }, // Additional religious considerations
@@ -928,42 +999,14 @@ const User = require('./user-model');
 
 	/**
 	 * Calculate profile completeness percentage
-	 * 
-	 * FLEXIBLE & PRODUCTION-READY COMPLETENESS CALCULATION:
-	 * 
-	 * ONE-STEP ONBOARDING APPROACH:
-	 * - Basic Information: Required for profile creation/review (weighted portion of total)
-	 * - Documents: Optional (admin can request)
-	 * - Subscription: Optional (for billing setup)
-	 * - Other Details: Optional (admin-defined requirements)
-	 * 
-	 * Calculation Strategy:
-	 * - Distributes percentage across all sections (not 100% for basic info alone)
-	 * - Basic info is required but shares percentage with other sections
-	 * - Total percentage capped at 100% maximum
-	 * - Flexible for future additions (easy to add new sections)
-	 * 
-	 * Section Weights (distributed across 100%):
-	 * - Basic Information: 60% (required for onboarding)
-	 * - Documents: 20% (optional - admin can request)
-	 * - Subscription: 10% (optional - for billing setup)
-	 * - Other Details: 10% (optional - admin-defined requirements)
-	 * 
-	 * Total: 100% maximum
-	 * 
-	 * For onboarding completion: Basic info complete = eligible for submission
-	 * (Onboarding completion is separate from profile completeness percentage)
+	 *
+	 * ONE-STEP CLIENT ONBOARDING:
+	 * - Basic Information alone = 100% (required from the client)
+	 * - Documents / subscription / other details stay tracked as optional flags
+	 *   for admin enrichment — they do NOT reduce onboarding % below 100
+	 * - Admin may still override via adminSetPercentage
 	 */
 	function calculateCompleteness(profile) {
-		// Section weights (must sum to 1.0 = 100%)
-		const SECTION_WEIGHTS = {
-			basicInformation: 0.6,  // 60% - Required for onboarding
-			documents: 0.2,          // 20% - Optional, admin can request
-			subscription: 0.1,       // 10% - Optional, for billing setup
-			otherDetails: 0.1        // 10% - Optional, admin-defined requirements
-		};
-
-		let percentage = 0;
 		const completedSteps = {
 			basicInformation: false,
 			documents: false,
@@ -971,48 +1014,33 @@ const User = require('./user-model');
 			otherDetails: false,
 		};
 
-		// Basic Information (60% of total - Required for onboarding)
-		if (isBasicInformationComplete(profile)) {
-			percentage += 100 * SECTION_WEIGHTS.basicInformation;
+		const basicDone = isBasicInformationComplete(profile);
+		if (basicDone) {
 			completedSteps.basicInformation = true;
 		}
 
-		// Documents (20% of total - Optional)
-		// Admin can request documents for verification
+		// Optional enrichment flags (not required for onboarding %)
 		const hasDocuments = profile.documents && profile.documents.length > 0;
 		if (hasDocuments) {
-			percentage += 100 * SECTION_WEIGHTS.documents;
 			completedSteps.documents = true;
 		}
 
-		// Subscription (10% of total - Optional)
-		// For billing/subscription management
-		const hasSubscription = profile.subscription && 
-		                        profile.subscription.planType !== 'none' &&
-		                        profile.subscription.status === 'active';
+		const hasSubscription = profile.subscription &&
+			profile.subscription.planType !== 'none' &&
+			profile.subscription.status === 'active';
 		if (hasSubscription) {
-			percentage += 100 * SECTION_WEIGHTS.subscription;
 			completedSteps.subscription = true;
 		}
 
-		// Other Details (10% of total - Optional)
-		// Admin can define what counts as "other details"
-		// For now, check if any admin-requested fields are filled
 		const hasOtherDetails = profile.contactPreferences?.preferredMethod ||
-		                       profile.consents?.dataSharing !== undefined;
+			profile.consents?.dataSharing !== undefined;
 		if (hasOtherDetails) {
-			percentage += 100 * SECTION_WEIGHTS.otherDetails;
 			completedSteps.otherDetails = true;
 		}
 
-		// Cap at 100% maximum (ensure never exceeds 100%)
-		percentage = Math.min(100, Math.max(0, Math.round(percentage)));
-		
-		// IMPORTANT: Admin can override percentage via adminSetPercentage
-		// This allows custom verification requirements per client
-		// For onboarding: Basic info complete = eligible for submission (separate from percentage)
-		// For verification: Admin can set custom percentage requirements
-		
+		// Client onboarding is one required step: basic information.
+		const percentage = basicDone ? 100 : 0;
+
 		return { percentage, completedSteps };
 	}
 
@@ -1665,20 +1693,14 @@ const User = require('./user-model');
 
 			this.searchText = searchParts.join(' ').toLowerCase();
 			
-			// Auto-submit when basic information is complete
-			// ONE-STEP ONBOARDING: Only basic info required for submission
-			// Preferences and other details are optional and can be added later via dashboard
-			// Profile completeness percentage is distributed across sections (max 100%)
+			// Auto-submit when basic information is complete (one-step onboarding = 100%)
 			if (this.isModified('profileCompleteness') && this.status === 'draft') {
-				// Auto-submit when basic info is complete (minimal onboarding)
-				// Basic info complete = eligible for submission (onboarding completion)
-				// Note: Profile completeness percentage is separate (distributed across sections)
 				if (completedSteps.basicInformation) {
 					this.status = 'submitted';
 					logger.info(`Client profile ${this._id} auto-submitted after completing basic information (one-step onboarding).`, {
 						profileId: this._id,
-						onboardingComplete: true, // Basic info complete = onboarding eligible
-						profileCompleteness: percentage, // Profile completeness: distributed across sections (max 100%)
+						onboardingComplete: true,
+						profileCompleteness: percentage,
 						userId: this.user,
 						accountType: this.accountType,
 						completedSteps,

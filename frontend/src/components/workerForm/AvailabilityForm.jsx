@@ -19,7 +19,9 @@ import LocationTravelSection from './components/LocationTravelSection';
 import HolidayDialog from './components/HolidayDialog';
 import FormActions from './components/FormActions';
 import { Badge } from '../ui/badge/badge';
-import { ChevronDown } from 'lucide-react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
+import { StatusBanner } from '../ClientComponents/ClientSettings/SettingsPrimitives';
+import { Button } from '../ui/button/button';
 
 const normalizeHolidaySelections = (raw) => {
   if (!raw) return {};
@@ -412,11 +414,17 @@ const AvailabilityForm = ({
     );
   }
 
+  const slotCount = availability.customTimeSlots?.length || 0;
+  const uniqueDays = new Set(
+    (availability.customTimeSlots || []).map((s) => s.dayOfWeek).filter(Boolean)
+  ).size;
+  const hasReviewData = slotCount > 0 || Boolean(suburb);
+
   return (
     <form onSubmit={handleSubmit} noValidate className="flex min-h-full w-full flex-1 flex-col gap-6">
       <Toaster position="top-right" />
 
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-5">
         {isEditMode || title || description ? (
           <header className="min-w-0">
             <h1 className="text-display-xs font-semibold text-fg-primary">
@@ -429,27 +437,56 @@ const AvailabilityForm = ({
           </header>
         ) : null}
 
+        {!isEditMode && hasReviewData ? (
+          <StatusBanner variant="info" title="Review your availability">
+            You have {slotCount} time slot{slotCount === 1 ? '' : 's'} across {uniqueDays} day
+            {uniqueDays === 1 ? '' : 's'}
+            {suburb ? ` near ${suburb}` : ''}. Confirm location and travel radius before continuing.
+          </StatusBanner>
+        ) : null}
+
         {isPending ? (
           <p className="text-body-sm text-fg-secondary" role="status">Saving your availability…</p>
         ) : null}
 
+        {Object.keys(errors).length > 0 && (touched.timeSlots || touched.suburb) ? (
+          <div
+            id="availability-error-summary"
+            className="rounded-sm border border-border-error bg-bg-error-subtle px-4 py-3 text-body-sm text-fg-error"
+            role="alert"
+          >
+            Complete working hours and location before continuing.
+          </div>
+        ) : null}
+
         <section
-          className={`rounded-md border bg-bg-primary p-4 sm:p-6 ${errors.timeSlots ? 'border-border-error' : 'border-border-default'}`}
+          className={`rounded-md border bg-bg-primary px-4 py-5 sm:px-5 ${errors.timeSlots ? 'border-border-error' : 'border-border-default'}`}
+          aria-labelledby="working-hours-heading"
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
-              <h2 className="text-body-md font-semibold text-fg-primary">Working hours</h2>
+              <h2 id="working-hours-heading" className="text-body-md font-semibold text-fg-primary">
+                Working hours
+              </h2>
               <p className="mt-1 text-body-sm text-fg-secondary">
-                Add the days and times you can work. Required.
+                Add the days and times you can work. Required for matching.
               </p>
+              {slotCount > 0 ? (
+                <p className="mt-2 text-body-sm text-fg-secondary">
+                  <span className="font-medium text-fg-primary tabular-nums">{slotCount}</span>
+                  {' '}slot{slotCount === 1 ? '' : 's'} ·{' '}
+                  <span className="font-medium text-fg-primary tabular-nums">{uniqueDays}</span>
+                  {' '}day{uniqueDays === 1 ? '' : 's'}
+                </p>
+              ) : null}
             </div>
-            {touched.timeSlots && validationState.timeSlots ? (
+            {slotCount > 0 || touched.timeSlots ? (
               <Badge
                 size="lg"
-                variant={validationState.timeSlots.status === 'success' ? 'success' : 'error'}
+                variant={slotCount > 0 ? 'success' : 'error'}
                 fill="subtle"
               >
-                {validationState.timeSlots.status === 'success' ? 'Complete' : 'Required'}
+                {slotCount > 0 ? 'Complete' : 'Required'}
               </Badge>
             ) : null}
           </div>
@@ -477,7 +514,7 @@ const AvailabilityForm = ({
             aria-expanded={locationOpen}
             aria-controls="location-travel-panel"
             onClick={() => setLocationOpen((open) => !open)}
-            className="flex w-full cursor-pointer items-start gap-3 px-4 py-4 text-left sm:px-6 sm:py-5 focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+            className="flex w-full cursor-pointer items-start gap-3 px-4 py-5 text-left sm:px-5 focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
           >
             <div className="min-w-0 flex-1">
               <h2 className="text-body-md font-semibold text-fg-primary">Location and travel</h2>
@@ -537,11 +574,16 @@ const AvailabilityForm = ({
           ) : null}
         </section>
 
-        <section className="rounded-md border border-border-default bg-bg-primary p-4 sm:p-6">
+        <section
+          className="rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5"
+          aria-labelledby="time-off-heading"
+        >
           <div className="min-w-0">
-            <h2 className="text-body-md font-semibold text-fg-primary">Upcoming time off</h2>
+            <h2 id="time-off-heading" className="text-body-md font-semibold text-fg-primary">
+              Upcoming time off
+            </h2>
             <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary">
-              Block dates when you are unavailable. Optional.
+              Block dates when you are unavailable. Optional — feeds matching blackouts.
             </p>
           </div>
           <div className="mt-6">
@@ -564,14 +606,31 @@ const AvailabilityForm = ({
         ) : null}
       </div>
 
-      <FormActions
-        onBack={handleBack}
-        isPending={isPending}
-        backText={isEditMode ? 'Cancel' : 'Back'}
-        submitText={isEditMode ? 'Save changes' : 'Next: Certifications'}
-        pendingText={isEditMode ? 'Saving…' : 'Saving availability'}
-        showSubmitTrailingIcon={!isEditMode}
-      />
+      {isEditMode ? (
+        <FormActions
+          onBack={handleBack}
+          isPending={isPending}
+          backText="Cancel"
+          submitText="Save changes"
+          pendingText="Saving…"
+          showSubmitTrailingIcon={false}
+        />
+      ) : (
+        <div className="mt-auto flex flex-col gap-3 border-t border-border-strong pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-body-sm text-fg-secondary">
+            Add at least one slot and your suburb to continue.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="secondary" size="lg" onClick={handleBack} disabled={isPending}>
+              Back
+            </Button>
+            <Button type="submit" variant="primary" size="lg" loading={isPending}>
+              Continue to references
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </Button>
+          </div>
+        </div>
+      )}
 
       <HolidayDialog
         open={openHolidayDialog}

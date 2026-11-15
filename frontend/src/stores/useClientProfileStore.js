@@ -75,6 +75,49 @@ const useClientProfileStore = create(
 // TANSTACK QUERY HOOKS - PROFILE MANAGEMENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
+const PROFILE_STALE_MS = 5 * 60 * 1000;
+
+const fetchBasicInfoQuery = async () => {
+  const response = await clientProfileApi.getBasicInfo();
+  if (response.success) return response.data;
+  throw new Error(response.message || 'Failed to fetch basic info');
+};
+
+const fetchPreferencesQuery = async () => {
+  const response = await clientProfileApi.getPreferences();
+  if (response.success) return response.data.preferences;
+  throw new Error(response.message || 'Failed to fetch preferences');
+};
+
+const fetchCommunicationQuery = async () => {
+  const response = await clientProfileApi.getCommunication();
+  if (response.success) return response.data.contactPreferences;
+  throw new Error(response.message || 'Failed to fetch communication preferences');
+};
+
+/**
+ * Prefetch profile tab sections so tab switches reuse TanStack cache
+ * instead of flashing a full skeleton when data is already warm.
+ */
+export const prefetchClientProfileSections = (queryClient) => {
+  if (!queryClient) return;
+  void queryClient.prefetchQuery({
+    queryKey: ['clientProfile', 'basic'],
+    queryFn: fetchBasicInfoQuery,
+    staleTime: PROFILE_STALE_MS,
+  });
+  void queryClient.prefetchQuery({
+    queryKey: ['clientProfile', 'preferences'],
+    queryFn: fetchPreferencesQuery,
+    staleTime: PROFILE_STALE_MS,
+  });
+  void queryClient.prefetchQuery({
+    queryKey: ['clientProfile', 'communication'],
+    queryFn: fetchCommunicationQuery,
+    staleTime: PROFILE_STALE_MS,
+  });
+};
+
 /**
  * Get full client profile (all sections)
  * Production-ready hook with proper error handling and caching
@@ -98,7 +141,7 @@ export const useClientProfile = () => {
       }
       throw new Error(response.data?.message || 'Failed to fetch client profile');
     },
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: PROFILE_STALE_MS,
     retry: 1,
     refetchOnWindowFocus: false,
   });
@@ -114,14 +157,11 @@ export const useBasicInfo = () => {
   const query = useQuery({
     queryKey: ['clientProfile', 'basic'],
     queryFn: async () => {
-      const response = await clientProfileApi.getBasicInfo();
-      if (response.success) {
-        updateSection('basic', response.data);
-        return response.data;
-      }
-      throw new Error(response.message || 'Failed to fetch basic info');
+      const data = await fetchBasicInfoQuery();
+      updateSection('basic', data);
+      return data;
     },
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: PROFILE_STALE_MS,
     retry: 1,
   });
   
@@ -205,14 +245,11 @@ export const usePreferences = () => {
   const query = useQuery({
     queryKey: ['clientProfile', 'preferences'],
     queryFn: async () => {
-      const response = await clientProfileApi.getPreferences();
-      if (response.success) {
-        updateSection('preferences', response.data.preferences);
-        return response.data.preferences;
-      }
-      throw new Error(response.message || 'Failed to fetch preferences');
+      const preferences = await fetchPreferencesQuery();
+      updateSection('preferences', preferences);
+      return preferences;
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: PROFILE_STALE_MS,
     retry: 1,
   });
   
@@ -473,14 +510,11 @@ export const useCommunication = () => {
   const query = useQuery({
     queryKey: ['clientProfile', 'communication'],
     queryFn: async () => {
-      const response = await clientProfileApi.getCommunication();
-      if (response.success) {
-        updateSection('communication', response.data.contactPreferences);
-        return response.data.contactPreferences;
-      }
-      throw new Error(response.message || 'Failed to fetch communication preferences');
+      const contactPreferences = await fetchCommunicationQuery();
+      updateSection('communication', contactPreferences);
+      return contactPreferences;
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: PROFILE_STALE_MS,
     retry: 1,
   });
   
@@ -883,6 +917,109 @@ export const useAuditLog = (params = {}) => {
 };
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// TEAM HOOKS (organization accounts)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export const useTeamMembers = () => {
+  const queryClient = useQueryClient();
+
+  const query = useQuery({
+    queryKey: ['clientProfile', 'team', 'members'],
+    queryFn: async () => {
+      const response = await clientProfileApi.listTeamMembers();
+      if (response.success) return response.data;
+      throw new Error(response.message || 'Failed to fetch team members');
+    },
+    staleTime: 60_000,
+    retry: 1,
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: clientProfileApi.removeTeamMember,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'team'] });
+      toast.success('Team member removed');
+    },
+    onError: (error) => toast.error(formatApiError(error)),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, updates }) => clientProfileApi.updateTeamMember(id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'team'] });
+      toast.success('Member updated');
+    },
+    onError: (error) => toast.error(formatApiError(error)),
+  });
+
+  return {
+    ...query,
+    remove: removeMutation.mutate,
+    removeAsync: removeMutation.mutateAsync,
+    isRemoving: removeMutation.isPending,
+    update: updateMutation.mutate,
+    updateAsync: updateMutation.mutateAsync,
+    isUpdating: updateMutation.isPending,
+  };
+};
+
+export const useTeamInvitations = () => {
+  const queryClient = useQueryClient();
+
+  const query = useQuery({
+    queryKey: ['clientProfile', 'team', 'invitations'],
+    queryFn: async () => {
+      const response = await clientProfileApi.listTeamInvitations();
+      if (response.success) return response.data;
+      throw new Error(response.message || 'Failed to fetch invitations');
+    },
+    staleTime: 60_000,
+    retry: 1,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: clientProfileApi.createTeamInvitation,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'team'] });
+      toast.success('Invitation sent');
+    },
+    onError: (error) => toast.error(formatApiError(error)),
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: clientProfileApi.cancelTeamInvitation,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'team'] });
+      toast.success('Invitation cancelled');
+    },
+    onError: (error) => toast.error(formatApiError(error)),
+  });
+
+  return {
+    ...query,
+    invite: createMutation.mutate,
+    inviteAsync: createMutation.mutateAsync,
+    isInviting: createMutation.isPending,
+    cancel: cancelMutation.mutate,
+    cancelAsync: cancelMutation.mutateAsync,
+    isCancelling: cancelMutation.isPending,
+  };
+};
+
+export const useTeamPermissions = () => {
+  return useQuery({
+    queryKey: ['clientProfile', 'team', 'permissions'],
+    queryFn: async () => {
+      const response = await clientProfileApi.getTeamPermissions();
+      if (response.success) return response.data.permissionsMatrix;
+      throw new Error(response.message || 'Failed to fetch permissions');
+    },
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+};
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // SETTINGS HOOKS
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -916,6 +1053,8 @@ export const useConsents = () => {
     onSuccess: () => {
       toast.success('Consents updated successfully', { id: 'consents-update-success' });
       queryClient.invalidateQueries({ queryKey: ['clientProfile', 'settings', 'consents'] });
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'settings', 'notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'settings', 'general'] });
     },
     onError: (error) => {
       const message = formatApiError(error);
@@ -961,6 +1100,7 @@ export const useLocaleSettings = () => {
     onSuccess: () => {
       toast.success('Locale settings updated successfully', { id: 'locale-update-success' });
       queryClient.invalidateQueries({ queryKey: ['clientProfile', 'settings', 'locale'] });
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'settings', 'general'] });
     },
     onError: (error) => {
       const message = formatApiError(error);
@@ -974,6 +1114,71 @@ export const useLocaleSettings = () => {
     updateAsync: mutation.mutateAsync,
     isUpdating: mutation.isPending,
   };
+};
+
+/**
+ * Get and update notification preferences
+ */
+export const useNotificationPreferences = () => {
+  const queryClient = useQueryClient();
+
+  const query = useQuery({
+    queryKey: ['clientProfile', 'settings', 'notifications'],
+    queryFn: async () => {
+      const response = await clientProfileApi.getNotificationPreferences();
+      if (response.success) {
+        return response.data.notificationPreferences;
+      }
+      throw new Error(response.message || 'Failed to fetch notification preferences');
+    },
+    staleTime: 5 * 60 * 1000,
+    retry: 1,
+  });
+
+  const mutation = useMutation({
+    mutationFn: async (updates) => {
+      const response = await clientProfileApi.updateNotificationPreferences(updates);
+      if (!response.success) {
+        throw new Error(response.message || 'Failed to update notification preferences');
+      }
+      return response.data.notificationPreferences;
+    },
+    onSuccess: () => {
+      toast.success('Notification preferences updated', { id: 'notifications-update-success' });
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'settings', 'notifications'] });
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'settings', 'consents'] });
+      queryClient.invalidateQueries({ queryKey: ['clientProfile', 'settings', 'general'] });
+    },
+    onError: (error) => {
+      const message = formatApiError(error);
+      toast.error(message, { id: 'notifications-update-error' });
+    },
+  });
+
+  return {
+    ...query,
+    update: mutation.mutate,
+    updateAsync: mutation.mutateAsync,
+    isUpdating: mutation.isPending,
+  };
+};
+
+/**
+ * General settings summary (account + locale/consents snapshot)
+ */
+export const useGeneralSettings = () => {
+  return useQuery({
+    queryKey: ['clientProfile', 'settings', 'general'],
+    queryFn: async () => {
+      const response = await clientProfileApi.getGeneralSettings();
+      if (response.success) {
+        return response.data;
+      }
+      throw new Error(response.message || 'Failed to fetch general settings');
+    },
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
 };
 
 // ────────────────────────────────────────────────────────────

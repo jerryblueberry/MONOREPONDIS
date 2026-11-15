@@ -1,56 +1,16 @@
-/**
- * ═══════════════════════════════════════════════════════════════════════════════
- * CLIENT CARE PLAN - Profile Management Page
- * ═══════════════════════════════════════════════════════════════════════════════
- * 
- * Production-ready care plan management page with view/edit modes.
- * Uses TanStack Query for efficient data fetching and caching.
- * 
- * @module pages/ClientPages/ClientProfile/CarePlan
- */
-
-import React, { useMemo, useEffect, useState, useCallback } from 'react'
-import {
-  Box,
-  Grid,
-  TextField,
-  Button,
-  Paper,
-  Typography,
-  Stack,
-  Divider,
-  CircularProgress,
-  useTheme,
-  useMediaQuery,
-  Card,
-  CardContent,
-  alpha,
-  Chip,
-  Alert,
-} from '@mui/material'
-import {
-  Assessment as AssessmentIcon,
-  Edit as EditIcon,
-  Save as SaveIcon,
-  Cancel as CancelIcon,
-  Star as StarIcon,
-  Add as AddIcon,
-  Delete as DeleteIcon,
-} from '@mui/icons-material'
-import { useForm, Controller } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
-import { useNavigate } from 'react-router-dom'
-import { format } from 'date-fns'
-import WorkerNavbar from '../../../components/Navbar/WorkerNavbar'
-import ClientSidebar from '../../../components/ClientComponents/ClientSidebar/ClientSidebar'
-import { CLIENT_SIDEBAR_WIDTH } from '../../../constants/layout'
-import { useCarePlan } from '../../../stores/useClientProfileStore'
-import { useAuth } from '../../../context/AuthContext'
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// VALIDATION SCHEMA
-// ═══════════════════════════════════════════════════════════════════════════════
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Controller, useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { format } from 'date-fns';
+import { Loader2, Plus, Trash2 } from 'lucide-react';
+import ClientProfileShell from '../../../components/ClientComponents/ClientProfile/ClientProfileShell';
+import { RecordCard, RecordRows } from '../../../components/admin/RecordCard';
+import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button/button';
+import { DateField } from '../../../components/ui/fields';
+import { Input } from '../../../components/ui/input/input';
+import { useCarePlan } from '../../../stores/useClientProfileStore';
 
 const carePlanSchema = z.object({
   planStartDate: z.string().optional(),
@@ -58,45 +18,35 @@ const carePlanSchema = z.object({
   totalBudget: z.number().min(0).optional(),
   goals: z.array(z.string().min(1)).optional(),
   notes: z.string().optional(),
-})
+});
 
-// ═══════════════════════════════════════════════════════════════════════════════
-// MAIN COMPONENT
-// ═══════════════════════════════════════════════════════════════════════════════
+const toDateInput = (value) => {
+  if (!value) return '';
+  try {
+    return format(new Date(value), 'yyyy-MM-dd');
+  } catch {
+    return '';
+  }
+};
 
+/**
+ * Client care plan — Paubha + ClientProfileShell (no MUI).
+ */
 const CarePlan = () => {
-  const theme = useTheme()
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'))
-  const navigate = useNavigate()
-  const { user } = useAuth()
-  const [topOffset, setTopOffset] = useState(64)
-  const [isEditMode, setIsEditMode] = useState(false)
-  const [goalInput, setGoalInput] = useState('')
-
-  const { data: carePlan, isLoading, isError, error, update, isUpdating } = useCarePlan()
-
-  useEffect(() => {
-    const measureNavbar = () => {
-      const headerEl = document.querySelector('.wrk-dashboard-header')
-      if (headerEl) {
-        setTopOffset(headerEl.getBoundingClientRect().height || 64)
-      }
-    }
-    measureNavbar()
-    window.addEventListener('resize', measureNavbar)
-    return () => window.removeEventListener('resize', measureNavbar)
-  }, [])
+  const [isEditMode, setIsEditMode] = useState(false);
+  const [goalInput, setGoalInput] = useState('');
+  const { data: carePlan, isLoading, isError, error, update, isUpdating } = useCarePlan();
 
   const defaultValues = useMemo(
     () => ({
-      planStartDate: carePlan?.planStartDate ? format(new Date(carePlan.planStartDate), 'yyyy-MM-dd') : '',
-      planEndDate: carePlan?.planEndDate ? format(new Date(carePlan.planEndDate), 'yyyy-MM-dd') : '',
+      planStartDate: toDateInput(carePlan?.planStartDate),
+      planEndDate: toDateInput(carePlan?.planEndDate),
       totalBudget: carePlan?.totalBudget || 0,
       goals: carePlan?.goals || [],
       notes: carePlan?.notes || '',
     }),
-    [carePlan]
-  )
+    [carePlan],
+  );
 
   const {
     register,
@@ -104,505 +54,299 @@ const CarePlan = () => {
     watch,
     reset,
     control,
-    formState: { errors, isDirty },
     setValue,
+    formState: { errors },
   } = useForm({
     defaultValues,
     resolver: zodResolver(carePlanSchema),
     mode: 'onBlur',
-  })
+  });
 
-  const watchedGoals = watch('goals')
+  const watchedGoals = watch('goals') || [];
 
   useEffect(() => {
-    if (carePlan && !isEditMode) {
-      reset(defaultValues)
-    }
-  }, [carePlan, isEditMode, defaultValues, reset])
+    if (carePlan && !isEditMode) reset(defaultValues);
+  }, [carePlan, isEditMode, defaultValues, reset]);
 
-  const handleAddGoal = useCallback(() => {
-    if (goalInput.trim()) {
-      const current = watchedGoals || []
-      if (!current.includes(goalInput.trim())) {
-        setValue('goals', [...current, goalInput.trim()], { shouldValidate: true })
-        setGoalInput('')
-      }
-    }
-  }, [goalInput, watchedGoals, setValue])
-
-  const handleRemoveGoal = useCallback(
-    (goal) => {
-      const current = watchedGoals || []
-      setValue('goals', current.filter((g) => g !== goal), { shouldValidate: true })
-    },
-    [watchedGoals, setValue]
-  )
+  const remainingBudget =
+    carePlan?.totalBudget != null && carePlan?.usedBudget != null
+      ? carePlan.totalBudget - carePlan.usedBudget
+      : null;
 
   const onSubmit = useCallback(
     (values) => {
-      const payload = {
-        ...values,
-        planStartDate: values.planStartDate ? new Date(values.planStartDate).toISOString() : undefined,
-        planEndDate: values.planEndDate ? new Date(values.planEndDate).toISOString() : undefined,
-      }
-      update(payload, {
-        onSuccess: () => {
-          setIsEditMode(false)
-          // Toast is handled in the store hook
+      update(
+        {
+          ...values,
+          planStartDate: values.planStartDate
+            ? new Date(values.planStartDate).toISOString()
+            : undefined,
+          planEndDate: values.planEndDate
+            ? new Date(values.planEndDate).toISOString()
+            : undefined,
         },
-        onError: () => {
-          // Toast is handled in the store hook
-        },
-      })
+        { onSuccess: () => setIsEditMode(false) },
+      );
     },
-    [update]
-  )
-
-  const handleEditClick = useCallback(() => {
-    setIsEditMode(true)
-    reset(defaultValues)
-  }, [reset, defaultValues])
-
-  const handleCancelClick = useCallback(() => {
-    setIsEditMode(false)
-    reset(defaultValues)
-    setGoalInput('')
-  }, [reset, defaultValues])
-
-  if (isLoading) {
-    return (
-      <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-        <WorkerNavbar />
-        <Box sx={{ display: 'flex', width: '100%' }}>
-          <ClientSidebar topOffset={topOffset} navigate={navigate} />
-          <Box
-            sx={{
-              flexGrow: 1,
-              width: { xs: '100%', md: `calc(100% - ${CLIENT_SIDEBAR_WIDTH}px)` },
-              pt: { xs: 10, md: 8.7 },
-              px: { xs: 2, sm: 3, md: 4 },
-              pb: { xs: 4, sm: 5, md: 6 },
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Stack spacing={2} alignItems="center">
-              <CircularProgress size={48} />
-              <Typography variant="body1" color="text.secondary">
-                Loading care plan...
-              </Typography>
-            </Stack>
-          </Box>
-        </Box>
-      </Box>
-    )
-  }
-
-  if (isError) {
-    return (
-      <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-        <WorkerNavbar />
-        <Box sx={{ display: 'flex', width: '100%' }}>
-          <ClientSidebar topOffset={topOffset} navigate={navigate} />
-          <Box
-            sx={{
-              flexGrow: 1,
-              width: { xs: '100%', md: `calc(100% - ${CLIENT_SIDEBAR_WIDTH}px)` },
-              pt: { xs: 10, md: 8.7 },
-              px: { xs: 2, sm: 3, md: 4 },
-              pb: { xs: 4, sm: 5, md: 6 },
-            }}
-          >
-            <Alert severity="error" sx={{ borderRadius: 2 }}>
-              <Typography variant="h6" gutterBottom>
-                Error Loading Care Plan
-              </Typography>
-              <Typography variant="body2">{error?.message || 'Failed to load your care plan.'}</Typography>
-            </Alert>
-          </Box>
-        </Box>
-      </Box>
-    )
-  }
-
-  const remainingBudget = carePlan?.totalBudget && carePlan?.usedBudget
-    ? carePlan.totalBudget - carePlan.usedBudget
-    : null
+    [update],
+  );
 
   return (
-    <Box sx={{ minHeight: '100vh', bgcolor: 'background.default' }}>
-      <WorkerNavbar />
+    <ClientProfileShell
+      title="Care plan"
+      description="Goals, budget, and notes for your NDIS plan period."
+    >
+      {isLoading ? (
+        <p className="inline-flex items-center gap-2 text-body-sm text-fg-secondary">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          Loading care plan…
+        </p>
+      ) : null}
 
-      <Box sx={{ display: 'flex', width: '100%' }}>
-        <ClientSidebar topOffset={topOffset} navigate={navigate} />
+      {isError ? (
+        <div className="rounded-sm border border-border-error bg-bg-error-subtle px-4 py-5 text-fg-error" role="alert">
+          <p className="font-medium">Could not load care plan</p>
+          <p className="mt-1 text-body-sm">{error?.message || 'Try again later'}</p>
+        </div>
+      ) : null}
 
-        <Box
-          sx={{
-            flexGrow: 1,
-            width: { xs: '100%', md: `calc(100% - ${CLIENT_SIDEBAR_WIDTH}px)` },
-            minWidth: 0,
-            pt: { xs: 10, md: 8.7 },
-            px: { xs: 2, sm: 3, md: 4, lg: 5, xl: 6 },
-            pb: { xs: 4, sm: 5, md: 6 },
-          }}
-        >
-          <Box
-            sx={{
-              maxWidth: { xs: '100%', sm: '100%', md: '100%', lg: '1400px', xl: '1600px' },
-              mx: 'auto',
-              width: '100%',
-            }}
-          >
-            <Stack spacing={3}>
-              {/* Header Card */}
-              <Card
-                elevation={0}
-                sx={{
-                  borderRadius: 3,
-                  background: `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.08)} 0%, ${alpha(theme.palette.primary.light, 0.05)} 100%)`,
-                  border: `1px solid ${alpha(theme.palette.primary.main, 0.1)}`,
+      {!isLoading && !isError ? (
+        <>
+          <div className="mb-6 flex flex-wrap justify-end gap-2">
+            {!isEditMode ? (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                className="cursor-pointer"
+                onClick={() => {
+                  setIsEditMode(true);
+                  reset(defaultValues);
                 }}
               >
-                <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" spacing={2}>
-                    <Stack direction="row" alignItems="center" spacing={1.5}>
-                      <Box
-                        sx={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 2,
-                          background: `linear-gradient(135deg, ${theme.palette.primary.main} 0%, ${theme.palette.primary.dark} 100%)`,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          boxShadow: `0 4px 12px ${alpha(theme.palette.primary.main, 0.3)}`,
-                        }}
-                      >
-                        <AssessmentIcon sx={{ color: 'white', fontSize: 24 }} />
-                      </Box>
-                      <Box>
-                        <Typography variant={isMobile ? 'h6' : 'h5'} fontWeight={700} color="text.primary">
-                          Care Plan Summary
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                          Manage your NDIS care plan details and goals
-                        </Typography>
-                      </Box>
-                    </Stack>
-                    {!isEditMode && (
-                      <Button
-                        variant="contained"
-                        startIcon={<EditIcon />}
-                        onClick={handleEditClick}
-                        sx={{
-                          borderRadius: 2,
-                          textTransform: 'none',
-                          fontWeight: 600,
-                        }}
-                      >
-                        Edit
-                      </Button>
-                    )}
-                  </Stack>
-                </CardContent>
-              </Card>
+                Edit
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  className="cursor-pointer"
+                  disabled={isUpdating}
+                  onClick={() => {
+                    setIsEditMode(false);
+                    reset(defaultValues);
+                    setGoalInput('');
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  form="care-plan-form"
+                  variant="primary"
+                  size="md"
+                  className="cursor-pointer"
+                  loading={isUpdating}
+                >
+                  Save
+                </Button>
+              </>
+            )}
+          </div>
 
-              {/* Budget Summary Card */}
-              {carePlan && (carePlan.totalBudget || carePlan.usedBudget) && (
-                <Card elevation={0} sx={{ borderRadius: 3, border: `1px solid ${alpha(theme.palette.divider, 0.1)}` }}>
-                  <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                    <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 3 }}>
-                      <StarIcon sx={{ color: 'primary.main', fontSize: 22 }} />
-                      <Typography variant="h6" fontWeight={700} color="text.primary">
-                        Budget Overview
-                      </Typography>
-                    </Stack>
-                    <Divider sx={{ mb: 3 }} />
-                    <Grid container spacing={3}>
-                      <Grid item xs={12} sm={4}>
-                        <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>
-                          Total Budget
-                        </Typography>
-                        <Typography variant="h5" fontWeight={700} color="primary.main">
-                          ${carePlan.totalBudget?.toLocaleString() || '0.00'}
-                        </Typography>
-                      </Grid>
-                      <Grid item xs={12} sm={4}>
-                        <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>
-                          Used Budget
-                        </Typography>
-                        <Typography variant="h5" fontWeight={700} color="text.primary">
-                          ${carePlan.usedBudget?.toLocaleString() || '0.00'}
-                        </Typography>
-                      </Grid>
-                      {remainingBudget !== null && (
-                        <Grid item xs={12} sm={4}>
-                          <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>
-                            Remaining Budget
-                          </Typography>
-                          <Typography variant="h5" fontWeight={700} color="success.main">
-                            ${remainingBudget.toLocaleString()}
-                          </Typography>
-                        </Grid>
-                      )}
-                    </Grid>
-                  </CardContent>
-                </Card>
-              )}
-
-              {/* Form Card */}
-              <Paper
-                component={isEditMode ? 'form' : 'div'}
-                onSubmit={isEditMode ? handleSubmit(onSubmit) : undefined}
-                elevation={0}
-                sx={{
-                  borderRadius: 3,
-                  border: `1px solid ${alpha(theme.palette.divider, 0.1)}`,
-                  overflow: 'hidden',
-                }}
-              >
-                {/* Plan Dates */}
-                <Box sx={{ p: { xs: 2.5, sm: 3.5 }, bgcolor: alpha(theme.palette.primary.main, 0.02) }}>
-                  <Stack spacing={2.5}>
-                    <Typography variant="h6" fontWeight={700} color="text.primary">
-                      Plan Dates
-                    </Typography>
-
-                    {isEditMode ? (
-                      <Grid container spacing={2.5}>
-                        <Grid item xs={12} sm={6}>
-                          <TextField
-                            fullWidth
-                            type="date"
-                            size={isMobile ? 'small' : 'medium'}
-                            label="Plan Start Date"
-                            InputLabelProps={{ shrink: true }}
-                            {...register('planStartDate')}
-                            sx={{
-                              '& .MuiOutlinedInput-root': {
-                                borderRadius: 2,
-                                bgcolor: 'background.paper',
-                              },
-                            }}
-                          />
-                        </Grid>
-                        <Grid item xs={12} sm={6}>
-                          <TextField
-                            fullWidth
-                            type="date"
-                            size={isMobile ? 'small' : 'medium'}
-                            label="Plan End Date"
-                            InputLabelProps={{ shrink: true }}
-                            {...register('planEndDate')}
-                            sx={{
-                              '& .MuiOutlinedInput-root': {
-                                borderRadius: 2,
-                                bgcolor: 'background.paper',
-                              },
-                            }}
-                          />
-                        </Grid>
-                        <Grid item xs={12} sm={6}>
-                          <TextField
-                            fullWidth
-                            type="number"
-                            size={isMobile ? 'small' : 'medium'}
-                            label="Total Budget (AUD)"
-                            {...register('totalBudget', { valueAsNumber: true })}
-                            sx={{
-                              '& .MuiOutlinedInput-root': {
-                                borderRadius: 2,
-                                bgcolor: 'background.paper',
-                              },
-                            }}
-                          />
-                        </Grid>
-                      </Grid>
-                    ) : (
-                      <Grid container spacing={2.5}>
-                        {carePlan?.planStartDate && (
-                          <Grid item xs={12} sm={6}>
-                            <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>
-                              Plan Start Date
-                            </Typography>
-                            <Typography variant="body1" fontWeight={500}>
-                              {format(new Date(carePlan.planStartDate), 'dd/MM/yyyy')}
-                            </Typography>
-                          </Grid>
-                        )}
-                        {carePlan?.planEndDate && (
-                          <Grid item xs={12} sm={6}>
-                            <Typography variant="caption" color="text.secondary" fontWeight={600} sx={{ mb: 0.5, display: 'block' }}>
-                              Plan End Date
-                            </Typography>
-                            <Typography variant="body1" fontWeight={500}>
-                              {format(new Date(carePlan.planEndDate), 'dd/MM/yyyy')}
-                            </Typography>
-                          </Grid>
-                        )}
-                      </Grid>
-                    )}
-                  </Stack>
-                </Box>
-
-                <Divider />
-
-                {/* Goals */}
-                <Box sx={{ p: { xs: 2.5, sm: 3.5 } }}>
-                  <Stack spacing={2.5}>
-                    <Typography variant="h6" fontWeight={700} color="text.primary">
-                      Goals
-                    </Typography>
-
-                    {isEditMode ? (
-                      <Stack spacing={2}>
-                        <Stack direction="row" spacing={1}>
-                          <TextField
-                            fullWidth
-                            size={isMobile ? 'small' : 'medium'}
-                            label="Add Goal"
-                            placeholder="e.g., Improve mobility"
-                            value={goalInput}
-                            onChange={(e) => setGoalInput(e.target.value)}
-                            onKeyPress={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault()
-                                handleAddGoal()
-                              }
-                            }}
-                            sx={{
-                              '& .MuiOutlinedInput-root': {
-                                borderRadius: 2,
-                                bgcolor: 'background.paper',
-                              },
-                            }}
-                          />
-                          <Button
-                            variant="contained"
-                            onClick={handleAddGoal}
-                            disabled={!goalInput.trim()}
-                            startIcon={<AddIcon />}
-                            sx={{ borderRadius: 2, textTransform: 'none', minWidth: 100 }}
-                          >
-                            Add
-                          </Button>
-                        </Stack>
-                        {watchedGoals && watchedGoals.length > 0 && (
-                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                            {watchedGoals.map((goal, idx) => (
-                              <Chip
-                                key={idx}
-                                label={goal}
-                                onDelete={() => handleRemoveGoal(goal)}
-                                deleteIcon={<DeleteIcon />}
-                                size="small"
-                                color="primary"
-                              />
-                            ))}
-                          </Box>
-                        )}
-                      </Stack>
-                    ) : (
-                      <Stack spacing={1}>
-                        {carePlan?.goals && carePlan.goals.length > 0 ? (
-                          carePlan.goals.map((goal, idx) => (
-                            <Typography
-                              key={idx}
-                              variant="body2"
-                              sx={{ pl: 1, borderLeft: `2px solid ${theme.palette.primary.main}` }}
-                            >
-                              {goal}
-                            </Typography>
-                          ))
-                        ) : (
-                          <Typography variant="body2" color="text.secondary">
-                            No goals set
-                          </Typography>
-                        )}
-                      </Stack>
-                    )}
-                  </Stack>
-                </Box>
-
-                <Divider />
-
-                {/* Notes */}
-                <Box sx={{ p: { xs: 2.5, sm: 3.5 }, bgcolor: alpha(theme.palette.grey[100], 0.4) }}>
-                  <Stack spacing={2.5}>
-                    <Typography variant="h6" fontWeight={700} color="text.primary">
-                      Notes
-                    </Typography>
-
-                    {isEditMode ? (
-                      <TextField
-                        fullWidth
-                        multiline
-                        rows={4}
-                        size={isMobile ? 'small' : 'medium'}
-                        label="Care Plan Notes"
-                        placeholder="Additional notes about your care plan..."
-                        {...register('notes')}
-                        sx={{
-                          '& .MuiOutlinedInput-root': {
-                            borderRadius: 2,
-                            bgcolor: 'background.paper',
-                          },
-                        }}
-                      />
-                    ) : (
-                      <Typography variant="body2">
-                        {carePlan?.notes || 'No notes added'}
-                      </Typography>
-                    )}
-                  </Stack>
-                </Box>
-
-                {/* Action Buttons */}
-                {isEditMode && (
-                  <>
-                    <Divider />
-                    <Box sx={{ p: { xs: 2.5, sm: 3.5 }, bgcolor: alpha(theme.palette.primary.main, 0.02) }}>
-                      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} justifyContent="flex-end">
-                        <Button
-                          variant="outlined"
-                          onClick={handleCancelClick}
-                          disabled={isUpdating}
-                          startIcon={<CancelIcon />}
-                          sx={{
-                            borderRadius: 2,
-                            textTransform: 'none',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="submit"
-                          variant="contained"
-                          disabled={isUpdating || !isDirty}
-                          startIcon={isUpdating ? <CircularProgress size={20} color="inherit" /> : <SaveIcon />}
-                          sx={{
-                            borderRadius: 2,
-                            textTransform: 'none',
-                            fontWeight: 700,
-                            minWidth: 120,
-                          }}
-                        >
-                          {isUpdating ? 'Saving...' : 'Save Changes'}
-                        </Button>
-                      </Stack>
-                    </Box>
-                  </>
+          {!isEditMode ? (
+            <div className="grid gap-4 lg:grid-cols-2">
+              <RecordCard title="Plan period">
+                <RecordRows
+                  rows={[
+                    [
+                      'Start',
+                      carePlan?.planStartDate
+                        ? format(new Date(carePlan.planStartDate), 'd MMM yyyy')
+                        : '—',
+                    ],
+                    [
+                      'End',
+                      carePlan?.planEndDate
+                        ? format(new Date(carePlan.planEndDate), 'd MMM yyyy')
+                        : '—',
+                    ],
+                  ]}
+                />
+              </RecordCard>
+              <RecordCard title="Budget">
+                <RecordRows
+                  rows={[
+                    [
+                      'Total',
+                      carePlan?.totalBudget != null
+                        ? `$${Number(carePlan.totalBudget).toFixed(2)}`
+                        : '—',
+                    ],
+                    [
+                      'Used',
+                      carePlan?.usedBudget != null
+                        ? `$${Number(carePlan.usedBudget).toFixed(2)}`
+                        : '—',
+                    ],
+                    [
+                      'Remaining',
+                      remainingBudget != null ? `$${remainingBudget.toFixed(2)}` : '—',
+                    ],
+                  ]}
+                />
+              </RecordCard>
+              <RecordCard title="Goals">
+                {(carePlan?.goals || []).length ? (
+                  <ul className="flex flex-wrap gap-2">
+                    {carePlan.goals.map((goal) => (
+                      <li key={goal}>
+                        <Badge variant="brand" size="lg">{goal}</Badge>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-body-sm text-fg-secondary">No goals yet.</p>
                 )}
-              </Paper>
-            </Stack>
-          </Box>
-        </Box>
-      </Box>
-    </Box>
-  )
-}
+              </RecordCard>
+              <RecordCard title="Notes">
+                <p className="whitespace-pre-wrap text-body-md text-fg-primary">
+                  {carePlan?.notes || '—'}
+                </p>
+              </RecordCard>
+            </div>
+          ) : (
+            <form
+              id="care-plan-form"
+              className="flex max-w-2xl flex-col gap-4"
+              onSubmit={handleSubmit(onSubmit)}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Controller
+                  name="planStartDate"
+                  control={control}
+                  render={({ field }) => (
+                    <div>
+                      <span className="mb-1.5 block text-body-sm font-medium text-fg-secondary">
+                        Start date
+                      </span>
+                      <DateField
+                        size="md"
+                        value={field.value ? new Date(field.value) : null}
+                        onChange={(date) =>
+                          field.onChange(date ? format(date, 'yyyy-MM-dd') : '')
+                        }
+                      />
+                    </div>
+                  )}
+                />
+                <Controller
+                  name="planEndDate"
+                  control={control}
+                  render={({ field }) => (
+                    <div>
+                      <span className="mb-1.5 block text-body-sm font-medium text-fg-secondary">
+                        End date
+                      </span>
+                      <DateField
+                        size="md"
+                        value={field.value ? new Date(field.value) : null}
+                        onChange={(date) =>
+                          field.onChange(date ? format(date, 'yyyy-MM-dd') : '')
+                        }
+                      />
+                    </div>
+                  )}
+                />
+              </div>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-body-sm font-medium text-fg-secondary">Total budget</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  size="md"
+                  className="bg-bg-secondary focus-within:bg-bg-primary"
+                  {...register('totalBudget', { valueAsNumber: true })}
+                />
+                {errors.totalBudget ? (
+                  <span className="text-body-sm text-fg-error">{errors.totalBudget.message}</span>
+                ) : null}
+              </label>
+              <div className="flex flex-col gap-2">
+                <span className="text-body-sm font-medium text-fg-secondary">Goals</span>
+                <div className="flex gap-2">
+                  <Input
+                    size="md"
+                    value={goalInput}
+                    onChange={(event) => setGoalInput(event.target.value)}
+                    placeholder="Add a goal"
+                    className="flex-1 bg-bg-secondary focus-within:bg-bg-primary"
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        const next = goalInput.trim();
+                        if (next && !watchedGoals.includes(next)) {
+                          setValue('goals', [...watchedGoals, next], { shouldValidate: true });
+                          setGoalInput('');
+                        }
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    className="cursor-pointer"
+                    onClick={() => {
+                      const next = goalInput.trim();
+                      if (next && !watchedGoals.includes(next)) {
+                        setValue('goals', [...watchedGoals, next], { shouldValidate: true });
+                        setGoalInput('');
+                      }
+                    }}
+                  >
+                    <Plus className="h-4 w-4" aria-hidden />
+                    Add
+                  </Button>
+                </div>
+                <ul className="flex flex-wrap gap-2">
+                  {watchedGoals.map((goal) => (
+                    <li key={goal}>
+                      <button
+                        type="button"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-sm border border-border-default bg-bg-secondary px-2 py-1 text-body-sm text-fg-primary hover:bg-bg-tertiary"
+                        onClick={() =>
+                          setValue(
+                            'goals',
+                            watchedGoals.filter((g) => g !== goal),
+                            { shouldValidate: true },
+                          )
+                        }
+                      >
+                        {goal}
+                        <Trash2 className="h-3.5 w-3.5 text-fg-tertiary" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-body-sm font-medium text-fg-secondary">Notes</span>
+                <textarea
+                  rows={4}
+                  className="w-full rounded-sm border border-border-default bg-bg-secondary px-3 py-2 text-body-sm text-fg-primary hover:border-border-strong focus-visible:border-border-brand focus-visible:bg-bg-primary focus-visible:outline-none"
+                  {...register('notes')}
+                />
+              </label>
+            </form>
+          )}
+        </>
+      ) : null}
+    </ClientProfileShell>
+  );
+};
 
-export default CarePlan
-
+export default CarePlan;

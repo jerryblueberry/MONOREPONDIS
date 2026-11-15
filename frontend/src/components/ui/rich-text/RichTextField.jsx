@@ -152,10 +152,11 @@ export default function RichTextField({
         id={id}
         className={cn(
           'rich-text-field w-full overflow-hidden rounded-sm border bg-bg-secondary transition-colors',
+          'border',
           error
             ? 'border-border-error'
             : focused
-              ? 'border-border-brand bg-bg-primary'
+              ? 'border-border-brand bg-bg-primary shadow-none ring-0'
               : 'border-border-default hover:border-border-strong',
           '[&_.ql-toolbar.ql-snow]:flex [&_.ql-toolbar.ql-snow]:flex-wrap [&_.ql-toolbar.ql-snow]:border-0 [&_.ql-toolbar.ql-snow]:border-b [&_.ql-toolbar.ql-snow]:border-border-default [&_.ql-toolbar.ql-snow]:bg-bg-secondary',
           '[&_.ql-container.ql-snow]:border-0 [&_.ql-editor]:px-4 [&_.ql-editor]:py-3 [&_.ql-editor]:text-body-sm [&_.ql-editor]:text-fg-primary',
