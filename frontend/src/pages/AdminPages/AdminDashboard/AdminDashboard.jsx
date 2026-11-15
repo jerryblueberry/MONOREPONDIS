@@ -16,11 +16,35 @@ import {
 import AdminPage from '../../../components/admin/AdminPage';
 import { RecordCard, selectClass } from '../../../components/admin/RecordCard';
 import { Badge } from '../../../components/ui/badge';
+import { Button } from '../../../components/ui/button/button';
 import {
   ADMIN_DASHBOARD_STALE_MS,
   fetchAdminDashboardDetails,
   fetchAdminDashboardKpis,
 } from '../../../api/adminDashboard';
+
+const DIRECTORY_LINKS = [
+  { label: 'Workers', icon: Briefcase, path: '/admin/workers', hint: 'Worker directory' },
+  { label: 'Users', icon: Users, path: '/admin/users', hint: 'Account directory' },
+  { label: 'References', icon: ClipboardList, path: '/admin/all-references', hint: 'Reference checks' },
+  { label: 'Clients', icon: Building2, path: '/admin/clients', hint: 'Client profiles' },
+];
+
+const OPS_LINKS = [
+  {
+    label: 'Awaiting verify',
+    icon: BadgeCheck,
+    path: '/admin/clients?status=submitted',
+    hint: 'Clients submitted for review',
+    countKey: 'submittedClients',
+  },
+  {
+    label: 'Care logs',
+    icon: FileText,
+    path: '/admin/care-record-logs',
+    hint: 'Care-record audit trail',
+  },
+];
 
 const PERIODS = [
   ['7d', 'Last 7 days'],
@@ -93,56 +117,69 @@ const AdminDashboard = () => {
 
   return (
     <AdminPage>
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-display-xs font-semibold text-fg-primary">Dashboard</h1>
-          <p className="mt-2 max-w-2xl text-body-sm text-fg-secondary">
-            Platform overview and key metrics.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-4">
-          <nav aria-label="Directories" className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-sm border border-border-default bg-bg-elevated p-1">
-            {[
-              ['Workers', Briefcase, '/admin/workers'],
-              ['Users', Users, '/admin/users'],
-              ['References', ClipboardList, '/admin/all-references'],
-              ['Clients', Building2, '/admin/clients']
-            ].map(([label, Icon, path]) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => navigate(path)}
-                className="inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-sm px-3 text-body-sm font-medium text-fg-secondary hover:bg-bg-brand-subtle hover:text-fg-brand focus-visible:bg-bg-brand-subtle focus-visible:text-fg-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+      <header className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-display-xs font-semibold text-fg-primary">Dashboard</h1>
+            <p className="mt-2 max-w-2xl text-body-sm text-fg-secondary">
+              Platform overview and key metrics.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative block min-w-40">
+              <span className="sr-only">Period</span>
+              <select
+                className={`${selectClass} h-10 cursor-pointer`}
+                value={period}
+                onChange={(event) => setPeriod(event.target.value)}
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {label}
-              </button>
-            ))}
-          </nav>
-          <label className="relative block min-w-40">
-            <span className="sr-only">Period</span>
-            <select
-              className={`${selectClass} cursor-pointer`}
-              value={period}
-              onChange={(event) => setPeriod(event.target.value)}
+                {PERIODS.map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" aria-hidden="true" />
+            </label>
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              className="h-10 cursor-pointer"
+              leadingIcon={<RefreshCw className={isRefreshing ? 'animate-spin' : undefined} aria-hidden="true" />}
+              onClick={refresh}
+              disabled={isRefreshing}
+              aria-label="Refresh dashboard"
             >
-              {PERIODS.map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-tertiary" aria-hidden="true" />
-          </label>
-          <button
-            type="button"
-            onClick={refresh}
-            disabled={isRefreshing}
-            aria-label="Refresh dashboard"
-            className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-sm border border-border-default bg-bg-elevated px-3 text-body-sm text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:text-fg-disabled"
-          >
-            <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-            Refresh
-          </button>
+              Refresh
+            </Button>
+          </div>
         </div>
+
+        <nav
+          aria-label="Quick navigation"
+          className="flex w-full items-center overflow-x-auto rounded-sm border border-border-default bg-bg-elevated p-1"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-0.5">
+            {DIRECTORY_LINKS.map((item) => (
+              <QuickNavButton
+                key={item.path}
+                item={item}
+                onNavigate={navigate}
+              />
+            ))}
+          </div>
+          <div className="mx-1 h-6 w-px shrink-0 bg-border-default" aria-hidden="true" />
+          <div className="flex shrink-0 items-center gap-0.5">
+            {OPS_LINKS.map((item) => (
+              <QuickNavButton
+                key={item.path}
+                item={item}
+                count={item.countKey != null ? metrics[item.countKey] : undefined}
+                loading={item.countKey != null && kpis.isLoading}
+                onNavigate={navigate}
+              />
+            ))}
+          </div>
+        </nav>
       </header>
 
       {kpis.isError ? (
@@ -163,9 +200,17 @@ const AdminDashboard = () => {
           <MetricCard label="Active workers" value={metrics.activeWorkers} hint={trendText(metrics.trending?.workers)} icon={Briefcase} loading={kpis.isLoading} />
           <MetricCard label="Clients" value={metrics.totalClients} hint={metrics.deletedClients != null && !kpis.isLoading ? `${metrics.deletedClients} deleted` : 'Active profiles'} icon={Building2} loading={kpis.isLoading} />
           <MetricCard label="Active clients" value={metrics.activeClients} hint="Verified in 30 days" icon={BadgeCheck} loading={kpis.isLoading} />
+          <MetricCard
+            label="Awaiting verification"
+            value={metrics.submittedClients}
+            hint="Clients submitted for review"
+            icon={BadgeCheck}
+            loading={kpis.isLoading}
+            onClick={() => navigate('/admin/clients?status=submitted')}
+          />
           <MetricCard label="Pending references" value={metrics.pendingReferences} hint="Waiting to start" icon={ClipboardList} loading={kpis.isLoading} />
-          <MetricCard label="Pending timesheets" value={metrics.pendingTimesheets} hint="Ready to review" icon={Clock} loading={kpis.isLoading} />
-          <MetricCard label="Onboarding" value={kpis.isLoading ? null : `${metrics.completionRate || 0}%`} hint="Clients fully complete" icon={BadgeCheck} loading={kpis.isLoading} />
+          <MetricCard label="Pending timesheets" value={metrics.pendingTimesheets} hint="Ready to review" icon={Clock} loading={kpis.isLoading} onClick={() => navigate('/time-sheets')} />
+          <MetricCard label="Onboarding" value={kpis.isLoading ? null : `${metrics.completionRate || 0}%`} hint="Basic info complete (100%)" icon={BadgeCheck} loading={kpis.isLoading} />
           <MetricCard label="Reference completion" value={kpis.isLoading ? null : `${metrics.referenceCompletionRate || 0}%`} hint="Completed checks" icon={FileText} loading={kpis.isLoading} />
         </section>
       )}
@@ -259,20 +304,58 @@ const AdminDashboard = () => {
   );
 };
 
-const MetricCard = ({ label, value, hint, icon: Icon, loading }) => (
-  <article className="rounded-sm border border-border-default bg-bg-elevated p-5">
-    <div className="flex items-center justify-between gap-3">
-      <h2 className="text-body-sm text-fg-secondary">{label}</h2>
-      <Icon className="h-4 w-4 text-fg-tertiary" aria-hidden="true" />
-    </div>
-    {loading ? (
-      <div className="mt-3 h-8 w-16 animate-pulse rounded-sm bg-bg-tertiary" />
-    ) : (
-      <p className="mt-3 text-display-xs font-semibold tabular-nums text-fg-primary">{value ?? 0}</p>
-    )}
-    <p className="mt-1 text-body-sm text-fg-tertiary">{hint}</p>
-  </article>
-);
+const QuickNavButton = ({ item, count, loading, onNavigate }) => {
+  const Icon = item.icon;
+  const showCount = count != null || loading;
+
+  return (
+    <button
+      type="button"
+      title={item.hint}
+      onClick={() => onNavigate(item.path)}
+      className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-sm px-3 text-body-sm font-medium text-fg-secondary transition-colors hover:bg-bg-secondary hover:text-fg-primary focus-visible:bg-bg-secondary focus-visible:text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+    >
+      <Icon className="h-4 w-4 shrink-0 text-fg-tertiary" aria-hidden="true" />
+      <span>{item.label}</span>
+      {showCount ? (
+        loading ? (
+          <span className="h-5 w-6 animate-pulse rounded-sm bg-bg-tertiary" aria-hidden="true" />
+        ) : (
+          <Badge variant={count > 0 ? 'warning' : 'gray'} size="lg" className="tabular-nums">
+            {count ?? 0}
+          </Badge>
+        )
+      ) : null}
+    </button>
+  );
+};
+
+const MetricCard = ({ label, value, hint, icon: Icon, loading, onClick }) => {
+  const className =
+    'rounded-sm border border-border-default bg-bg-elevated p-5 text-left focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]';
+  const body = (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-body-sm text-fg-secondary">{label}</h2>
+        <Icon className="h-4 w-4 text-fg-tertiary" aria-hidden="true" />
+      </div>
+      {loading ? (
+        <div className="mt-3 h-8 w-16 animate-pulse rounded-sm bg-bg-tertiary" />
+      ) : (
+        <p className="mt-3 text-display-xs font-semibold tabular-nums text-fg-primary">{value ?? 0}</p>
+      )}
+      <p className="mt-1 text-body-sm text-fg-tertiary">{hint}</p>
+    </>
+  );
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={`${className} cursor-pointer hover:bg-bg-secondary`}>
+        {body}
+      </button>
+    );
+  }
+  return <article className={className}>{body}</article>;
+};
 
 const CountList = ({ rows, loading, empty }) => {
   const entries = Object.entries(rows || {}).filter(([, count]) => count);

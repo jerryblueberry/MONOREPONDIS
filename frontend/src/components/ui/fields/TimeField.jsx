@@ -9,7 +9,8 @@ import {
 } from '../select/select';
 
 const HOURS_12 = Array.from({ length: 12 }, (_, i) => i + 1);
-const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5); // 00, 05, … 55 — clean 5-min steps
+const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5); // 00, 05, … 55
+const PERIODS = ['AM', 'PM'];
 
 function parse24(value) {
   if (!value || typeof value !== 'string') return null;
@@ -39,9 +40,17 @@ function snapMinute(minutes) {
   return snapped === 60 ? 55 : snapped;
 }
 
+function triggerClass(error) {
+  return [
+    'w-full cursor-pointer bg-bg-secondary tabular-nums',
+    error ? 'border-border-error' : '',
+  ].filter(Boolean).join(' ');
+}
+
 /**
- * 12-hour time field with hour, minute, and AM/PM — same Input/Select chrome as other Paubha fields.
- * Value is always 24h `HH:mm` for APIs; UI shows 12-hour + AM/PM.
+ * 12-hour time field — hour, minute, and AM/PM as three equal Select controls
+ * sharing the same Paubha chrome (lg / h-12, secondary fill).
+ * Value is always 24h `HH:mm` for APIs.
  */
 export function TimeField({
   id,
@@ -54,12 +63,16 @@ export function TimeField({
   className = '',
 }) {
   const autoId = useId();
-  const hourId = `${id || autoId}-hour`;
-  const minuteId = `${id || autoId}-minute`;
+  const rootId = id || autoId;
+  const hourId = `${rootId}-hour`;
+  const minuteId = `${rootId}-minute`;
+  const periodId = `${rootId}-period`;
+
   const parsed = parse24(value) || { hours: 9, minutes: 0 };
   const isPM = parsed.hours >= 12;
   const displayHour = parsed.hours % 12 || 12;
   const displayMinute = snapMinute(parsed.minutes);
+  const period = isPM ? 'PM' : 'AM';
 
   const emit = (hours24, minutes) => {
     onChange?.(to24String(hours24, minutes));
@@ -75,8 +88,8 @@ export function TimeField({
     emit(parsed.hours, Number(nextMinute));
   };
 
-  const setPeriod = (period) => {
-    const wantPM = period === 'PM';
+  const setPeriod = (nextPeriod) => {
+    const wantPM = nextPeriod === 'PM';
     if (wantPM === isPM) return;
     const hours24 = wantPM
       ? (displayHour === 12 ? 12 : displayHour + 12)
@@ -89,8 +102,8 @@ export function TimeField({
       {label ? (
         <p className="text-body-sm font-medium text-fg-primary">{label}</p>
       ) : null}
-      <div className="flex flex-wrap items-stretch gap-2">
-        <div className="min-w-0 flex-1 basis-[4.5rem]">
+      <div className="grid grid-cols-3 gap-2">
+        <div className="min-w-0">
           <label htmlFor={hourId} className="sr-only">
             Hour
           </label>
@@ -103,10 +116,7 @@ export function TimeField({
               id={hourId}
               size="lg"
               aria-invalid={error || undefined}
-              className={[
-                'w-full cursor-pointer bg-bg-secondary tabular-nums',
-                error ? 'border-border-error' : '',
-              ].join(' ')}
+              className={triggerClass(error)}
             >
               <SelectValue placeholder="Hour" />
             </SelectTriggerV2>
@@ -120,7 +130,7 @@ export function TimeField({
           </SelectV2>
         </div>
 
-        <div className="min-w-0 flex-1 basis-[4.5rem]">
+        <div className="min-w-0">
           <label htmlFor={minuteId} className="sr-only">
             Minute
           </label>
@@ -133,10 +143,7 @@ export function TimeField({
               id={minuteId}
               size="lg"
               aria-invalid={error || undefined}
-              className={[
-                'w-full cursor-pointer bg-bg-secondary tabular-nums',
-                error ? 'border-border-error' : '',
-              ].join(' ')}
+              className={triggerClass(error)}
             >
               <SelectValue placeholder="Min" />
             </SelectTriggerV2>
@@ -150,33 +157,31 @@ export function TimeField({
           </SelectV2>
         </div>
 
-        <div
-          className="inline-flex shrink-0 rounded-sm border border-border-default bg-bg-secondary p-0.5"
-          role="group"
-          aria-label="AM or PM"
-        >
-          {['AM', 'PM'].map((period) => {
-            const selected = period === 'PM' ? isPM : !isPM;
-            return (
-              <button
-                key={period}
-                type="button"
-                aria-pressed={selected}
-                disabled={disabled}
-                onClick={() => setPeriod(period)}
-                className={[
-                  'h-11 min-w-11 cursor-pointer rounded-sm px-3 text-body-sm font-medium',
-                  'focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]',
-                  'disabled:cursor-not-allowed disabled:text-fg-disabled',
-                  selected
-                    ? 'bg-bg-brand-solid text-fg-on-brand'
-                    : 'text-fg-secondary hover:bg-bg-secondary-hover',
-                ].join(' ')}
-              >
-                {period}
-              </button>
-            );
-          })}
+        <div className="min-w-0">
+          <label htmlFor={periodId} className="sr-only">
+            AM or PM
+          </label>
+          <SelectV2
+            value={period}
+            onValueChange={setPeriod}
+            disabled={disabled}
+          >
+            <SelectTriggerV2
+              id={periodId}
+              size="lg"
+              aria-invalid={error || undefined}
+              className={triggerClass(error)}
+            >
+              <SelectValue placeholder="AM/PM" />
+            </SelectTriggerV2>
+            <SelectContentV2>
+              {PERIODS.map((item) => (
+                <SelectItem key={item} value={item}>
+                  {item}
+                </SelectItem>
+              ))}
+            </SelectContentV2>
+          </SelectV2>
         </div>
       </div>
       {helperText ? (

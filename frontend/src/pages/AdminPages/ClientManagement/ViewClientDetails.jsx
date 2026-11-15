@@ -1,7 +1,12 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import AdminPage from '../../../components/admin/AdminPage';
 import ClientDetailView from './ClientDetailView';
+import { FormDialog } from '../../../components/ui/dialog';
+import { Button as UiButton } from '../../../components/ui/button/button';
+import { TextField as UiTextField } from '../../../components/ui/fields/TextField';
+import api from '../../../api/axios';
 import {
   Stack,
   Chip,
@@ -26,6 +31,7 @@ import {
   Save as SaveIcon,
 } from '@mui/icons-material';
 import { useClientDetails, useUpdateClient, useDeleteClient } from '../../../hooks/useClients';
+import { getClientDisplayName } from '../../../utils/clientDisplayName';
 import { toast } from 'react-toastify';
 
 // Status ENUMS from backend model
@@ -53,6 +59,7 @@ const ViewClientDetails = () => {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editFormData, setEditFormData] = useState({});
   const [statusUpdateLoading, setStatusUpdateLoading] = useState(false);
+  const [rejectDialog, setRejectDialog] = useState({ open: false, reason: '' });
 
   // Fetch client details with optimized caching
   const { data, isLoading, isError, error, refetch, isFetching } = useClientDetails(id, {
@@ -60,8 +67,21 @@ const ViewClientDetails = () => {
   });
 
   // Mutations
+  const queryClient = useQueryClient();
   const updateClientMutation = useUpdateClient();
   const deleteClientMutation = useDeleteClient();
+  const verifyDocumentMutation = useMutation({
+    mutationFn: ({ documentId, verified }) =>
+      api.patch(`/admin/client/${id}/documents/${documentId}/verify`, { verified }),
+    onSuccess: (_res, vars) => {
+      toast.success(vars.verified ? 'Document verified' : 'Document unmarked');
+      queryClient.invalidateQueries({ queryKey: ['client', id] });
+      refetch();
+    },
+    onError: (err) => {
+      toast.error(err?.response?.data?.message || 'Could not update document verification');
+    },
+  });
 
   // Memoized client data
   const client = useMemo(() => data?.data, [data]);
@@ -109,24 +129,34 @@ const ViewClientDetails = () => {
     refetch();
   }, [refetch]);
 
-  // Quick status update handler (inline, no dialog)
-  const handleStatusChange = useCallback(async (newStatus) => {
-    if (newStatus === client?.status) return;
-    
+  const applyStatusChange = useCallback((newStatus, rejectionReason) => {
     setStatusUpdateLoading(true);
+    const data = { status: newStatus };
+    if (newStatus === 'rejected') data.rejectionReason = rejectionReason;
     updateClientMutation.mutate(
-      { id, data: { status: newStatus } },
+      { id, data },
       {
         onSuccess: () => {
           setStatusUpdateLoading(false);
+          setRejectDialog({ open: false, reason: '' });
           toast.success(`Status updated to ${getStatusLabel(newStatus)}`);
         },
-        onError: () => {
+        onError: (err) => {
           setStatusUpdateLoading(false);
+          toast.error(err?.response?.data?.message || 'Status could not be updated');
         },
       }
     );
-  }, [id, client?.status, updateClientMutation]);
+  }, [id, updateClientMutation]);
+
+  const handleStatusChange = useCallback((newStatus) => {
+    if (newStatus === client?.status) return;
+    if (newStatus === 'rejected') {
+      setRejectDialog({ open: true, reason: '' });
+      return;
+    }
+    applyStatusChange(newStatus);
+  }, [client?.status, applyStatusChange]);
 
   if (isLoading) {
     return (
@@ -158,6 +188,10 @@ const ViewClientDetails = () => {
           onDelete={handleDelete}
           onRefresh={handleRefresh}
           onStatusChange={handleStatusChange}
+          onVerifyDocument={(doc, verified) =>
+            verifyDocumentMutation.mutate({ documentId: doc._id, verified })
+          }
+          verifyingDocumentId={verifyDocumentMutation.variables?.documentId}
           isFetching={isFetching}
           statusUpdateLoading={statusUpdateLoading}
         />
@@ -251,7 +285,7 @@ const ViewClientDetails = () => {
             This action will soft-delete the client profile and deactivate the associated user account.
           </Alert>
           <Typography>
-            Are you sure you want to delete <strong>{client?.organizationName}</strong>?
+            Are you sure you want to delete <strong>{getClientDisplayName(client)}</strong>?
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             The data will be marked as deleted but can be recovered by administrators if needed.
@@ -275,6 +309,46 @@ const ViewClientDetails = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <FormDialog
+        open={rejectDialog.open}
+        onOpenChange={(open) => {
+          if (!open && !statusUpdateLoading) setRejectDialog({ open: false, reason: '' });
+        }}
+        title="Reject client profile"
+        description="A rejection reason is required for compliance. The client will be notified."
+        closeDisabled={statusUpdateLoading}
+        footer={(
+          <>
+            <UiButton
+              type="button"
+              variant="secondary"
+              className="cursor-pointer"
+              disabled={statusUpdateLoading}
+              onClick={() => setRejectDialog({ open: false, reason: '' })}
+            >
+              Cancel
+            </UiButton>
+            <UiButton
+              type="button"
+              className="cursor-pointer"
+              disabled={statusUpdateLoading || rejectDialog.reason.trim().length < 3}
+              onClick={() => applyStatusChange('rejected', rejectDialog.reason.trim())}
+            >
+              {statusUpdateLoading ? 'Rejecting…' : 'Reject profile'}
+            </UiButton>
+          </>
+        )}
+      >
+        <UiTextField
+          label="Rejection reason"
+          required
+          placeholder="Explain what the client must fix"
+          value={rejectDialog.reason}
+          onChange={(event) => setRejectDialog((prev) => ({ ...prev, reason: event.target.value }))}
+          disabled={statusUpdateLoading}
+        />
+      </FormDialog>
     </>
   );
 };

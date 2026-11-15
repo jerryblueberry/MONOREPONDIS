@@ -22,10 +22,20 @@
 const ClientProfile = require('../../models/client-profile-model');
 const { logger } = require('../../config/logger');
 const AppError = require('../../utils/appError');
+const { deleteOwnedAsset } = require('../../utils/cloudinary');
 const { 
   documentUploadSchema,
   documentUpdateSchema 
 } = require('../../validators/clientProfileSchemas/documentsSchema');
+
+const profileIdFor = (req) => req.clientProfile?._id || null;
+
+const loadWritableProfile = async (req) => {
+  if (req.clientProfile?._id) {
+    return ClientProfile.findById(req.clientProfile._id);
+  }
+  return ClientProfile.findOne({ user: req.user._id });
+};
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // LIST DOCUMENTS
@@ -39,10 +49,10 @@ exports.listDocuments = async (req, res, next) => {
   try {
     const userId = req.user._id;
     const { status, type, limit = 50, skip = 0 } = req.query;
-    
-    const profile = await ClientProfile.findOne({ user: userId })
-      .select('documents')
-      .lean();
+
+    const profile = profileIdFor(req)
+      ? await ClientProfile.findById(profileIdFor(req)).select('documents').lean()
+      : await ClientProfile.findOne({ user: userId }).select('documents').lean();
     
     if (!profile) {
       return res.status(404).json({
@@ -163,9 +173,8 @@ exports.uploadDocument = async (req, res, next) => {
     // The schema expects { documents: [...] } but we're uploading one at a time
     const singleDocumentSchema = require('../../validators/clientProfileSchemas/documentsSchema').documentSchema;
     const validated = singleDocumentSchema.parse(documentData);
-    
-    // Get profile
-    const profile = await ClientProfile.findOne({ user: userId });
+
+    const profile = await loadWritableProfile(req);
     if (!profile) {
       return res.status(404).json({
         success: false,
@@ -258,9 +267,9 @@ exports.getDocument = async (req, res, next) => {
     const userId = req.user._id;
     const { id } = req.params;
     
-    const profile = await ClientProfile.findOne({ user: userId })
-      .select('documents')
-      .lean();
+    const profile = profileIdFor(req)
+      ? await ClientProfile.findById(profileIdFor(req)).select('documents').lean()
+      : await ClientProfile.findOne({ user: userId }).select('documents').lean();
     
     if (!profile) {
       return res.status(404).json({
@@ -314,9 +323,8 @@ exports.updateDocument = async (req, res, next) => {
     // Validate updates (partial update schema for single document)
     const { singleDocumentUpdateSchema } = require('../../validators/clientProfileSchemas/documentsSchema');
     const validated = singleDocumentUpdateSchema.parse(updates);
-    
-    // Get profile
-    const profile = await ClientProfile.findOne({ user: userId });
+
+    const profile = await loadWritableProfile(req);
     if (!profile) {
       return res.status(404).json({
         success: false,
@@ -421,9 +429,8 @@ exports.deleteDocument = async (req, res, next) => {
   try {
     const userId = req.user._id;
     const { id } = req.params;
-    
-    // Get profile
-    const profile = await ClientProfile.findOne({ user: userId });
+
+    const profile = await loadWritableProfile(req);
     if (!profile) {
       return res.status(404).json({
         success: false,
@@ -470,6 +477,18 @@ exports.deleteDocument = async (req, res, next) => {
     
     // Save
     await profile.save();
+
+    // Best-effort Cloudinary cleanup (DB delete already succeeded)
+    if (deletedDocument.publicId) {
+      try {
+        await deleteOwnedAsset(deletedDocument.publicId, deletedDocument.url);
+      } catch (cloudErr) {
+        logger.warn('Cloudinary delete failed after document remove', {
+          publicId: deletedDocument.publicId,
+          error: cloudErr.message,
+        });
+      }
+    }
     
     logger.info('Document deleted', {
       userId,
@@ -483,7 +502,7 @@ exports.deleteDocument = async (req, res, next) => {
       message: 'Document deleted successfully',
       data: {
         deletedDocumentId: id,
-        publicId: deletedDocument.publicId, // For Cloudinary cleanup
+        publicId: deletedDocument.publicId,
       },
     });
   } catch (error) {

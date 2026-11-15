@@ -150,7 +150,9 @@ const UserDetail = () => {
                   <RecordRows rows={[
                     ['Status', <StatusValue value={account.related.clientProfile.status} />],
                     ['Account type', labelOf(account.related.clientProfile.accountType)],
-                    ['Organisation', account.related.clientProfile.organizationName || '—'],
+                    account.related.clientProfile.accountType === 'organization'
+                      ? ['Organisation', account.related.clientProfile.organizationName || '—']
+                      : ['Client name', account.fullName || [account.firstName, account.lastName].filter(Boolean).join(' ') || '—'],
                     ['NDIS number', account.related.clientProfile.ndisNumber || '—'],
                     ['Suburb', account.related.clientProfile.suburb || '—'],
                     ['State', account.related.clientProfile.state || '—'],

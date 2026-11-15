@@ -369,7 +369,23 @@ const jobSchema = new mongoose.Schema({
     
     // Religious considerations
     religious: {
-      faith: { type: String, trim: true },
+      // Array of faiths; setter accepts legacy comma-separated string
+      faith: {
+        type: [{ type: String, trim: true }],
+        set(value) {
+          if (value == null || value === '') return [];
+          if (Array.isArray(value)) {
+            return value
+              .flatMap((item) => String(item).split(','))
+              .map((item) => item.trim())
+              .filter(Boolean);
+          }
+          return String(value)
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean);
+        },
+      },
       observances: [{ type: String, trim: true }],
       genderSensitivity: { type: Boolean, default: false },
       notes: { type: String, trim: true }
@@ -746,123 +762,150 @@ jobSchema.statics.findMatchingWorkers = async function(jobId, options = {}) {
   
   const limit = options.limit || 50;
   const includeScore = options.includeScore !== false;
-  
-  // Build base match query
+  const WorkerProfile = mongoose.model('WorkerProfile');
+
+  // Query WorkerProfile via denormalized matchIndex (not legacy User shapes)
   const matchQuery = {
-    status: 'active',
-    isAvailable: true,
-    role: 'worker' // Ensure we're matching workers
+    onboardingComplete: true,
+    'profileCompleteness.percentage': { $gte: 80 },
   };
-  
-  // Match support categories (flexible matching)
-  if (job.supportDetails?.categories?.length > 0) {
-    matchQuery['skills.supportCategories'] = {
-      $in: job.supportDetails.categories
+
+  const skills =
+    job.workerCriteria?.required?.skills?.length > 0
+      ? job.workerCriteria.required.skills
+      : job.supportDetails?.categories || [];
+
+  if (skills.length > 0) {
+    matchQuery['matchIndex.skillTags'] = {
+      $in: skills.map((s) => new RegExp(String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')),
     };
   }
-  
-  // Match service regions (flexible matching)
-  if (job.supportDetails?.serviceRegions?.length > 0) {
-    matchQuery.$or = matchQuery.$or || [];
-    matchQuery.$or.push({
-      serviceAreas: { $in: job.supportDetails.serviceRegions }
-    });
-    // Also match if worker's location is in service regions
-    matchQuery.$or.push({
-      'address.state': { $in: job.supportDetails.serviceRegions }
-    });
-  }
-  
-  // Match required skills (flexible - use $in for array matching)
-  if (job.workerCriteria?.required?.skills?.length > 0) {
-    matchQuery.$or = matchQuery.$or || [];
-    matchQuery.$or.push({
-      'skills.list': { $in: job.workerCriteria.required.skills }
-    });
-    // Also try text search for partial matches
-    matchQuery.$or.push({
-      $text: { $search: job.workerCriteria.required.skills.join(' ') }
-    });
-  }
-  
-  // Match experience level
-  if (job.workerCriteria?.required?.experienceLevel && 
-      job.workerCriteria.required.experienceLevel !== 'any') {
-    const levelMap = {
-      'entry': 0,
-      'intermediate': 1,
-      'experienced': 2,
-      'expert': 3
-    };
-    matchQuery.experienceLevel = {
-      $gte: levelMap[job.workerCriteria.required.experienceLevel]
-    };
-  }
-  
-  // Match background check requirements
-  if (job.workerCriteria?.required?.backgroundCheck?.required) {
-    matchQuery.hasBackgroundCheck = true;
-    if (job.workerCriteria.required.backgroundCheck.type !== 'none') {
-      matchQuery.backgroundCheckType = job.workerCriteria.required.backgroundCheck.type;
+
+  const bg = job.workerCriteria?.required?.backgroundCheck;
+  if (bg?.required) {
+    const type = bg.type || 'none';
+    if (type === 'ndis_screening' || type === 'all') {
+      matchQuery['matchIndex.hasNdisScreening'] = true;
+    }
+    if (type === 'police_check' || type === 'all') {
+      matchQuery['matchIndex.hasPoliceCheck'] = true;
+    }
+    if (type === 'working_with_children' || type === 'all') {
+      matchQuery['matchIndex.hasWwcc'] = true;
     }
   }
-  
-  // Match driver's license requirement
-  if (job.workerCriteria?.required?.physical?.driversLicenseRequired) {
-    matchQuery.hasDriversLicense = true;
+
+  if (job.workerCriteria?.required?.experienceLevel &&
+      job.workerCriteria.required.experienceLevel !== 'any') {
+    const yearsMap = { entry: 0, intermediate: 1, experienced: 3, expert: 5 };
+    const minYears = yearsMap[job.workerCriteria.required.experienceLevel] ?? 0;
+    matchQuery['matchIndex.yearsExperience'] = { $gte: minYears };
   }
-  
-  // Match vehicle requirement
-  if (job.workerCriteria?.required?.physical?.requiresOwnVehicle) {
-    matchQuery.hasOwnVehicle = true;
-  }
-  
-  // Optional: Match gender preference (only if not 'any')
-  if (job.workerCriteria?.preferred?.gender && 
-      job.workerCriteria.preferred.gender !== 'any') {
-    // Don't make this required - just a preference
-    // Will be scored in the ranking algorithm
-  }
-  
-  // Find workers
-  const Worker = mongoose.model('Worker') || mongoose.model('User');
-  let workers = await Worker.find(matchQuery)
-    .select('name skills experience experienceLevel rating availability address coordinates gender hasBackgroundCheck hasOwnVehicle serviceAreas')
-    .limit(limit * 2); // Get more for scoring, then limit after
-  
-  // Calculate match scores and rank
+
+  let workers = await WorkerProfile.find(matchQuery)
+    .select(
+      'firstName lastName skillTags expectedHourlyRate languages availability matchIndex verificationStatus ratings profileCompleteness biography user'
+    )
+    .populate('user', 'firstName lastName profilePicture')
+    .limit(limit * 2)
+    .lean();
+
   if (includeScore && workers.length > 0) {
-    workers = workers.map(worker => {
-      const score = calculateMatchScore(job, worker);
+    workers = workers.map((worker) => {
+      const score = calculateJobWorkerMatchScore(job, worker);
       return {
-        ...worker.toObject(),
+        ...worker,
         matchScore: score.total,
-        matchBreakdown: score.breakdown
+        matchBreakdown: score.breakdown,
       };
     });
-    
-    // Sort by match score (descending), then by rating
+
     workers.sort((a, b) => {
-      if (b.matchScore !== a.matchScore) {
-        return b.matchScore - a.matchScore;
-      }
-      return (b.rating || 0) - (a.rating || 0);
+      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      return (b.ratings?.average || 0) - (a.ratings?.average || 0);
     });
-    
-    // Limit to requested number
+
     workers = workers.slice(0, limit);
   } else {
-    // Fallback: sort by rating and experience
-    workers.sort((a, b) => {
-      const ratingDiff = (b.rating || 0) - (a.rating || 0);
-      if (ratingDiff !== 0) return ratingDiff;
-      return (b.experienceLevel || 0) - (a.experienceLevel || 0);
-    });
+    workers.sort(
+      (a, b) => (b.matchIndex?.matchabilityScore || 0) - (a.matchIndex?.matchabilityScore || 0)
+    );
     workers = workers.slice(0, limit);
   }
-  
+
   return workers;
 };
+
+/** Score a WorkerProfile (+ matchIndex) against a Job — replaces User-shaped scorer. */
+function calculateJobWorkerMatchScore(job, worker) {
+  const mi = worker.matchIndex || {};
+  const breakdown = {
+    skillsMatch: 0,
+    regionsMatch: 0,
+    experienceMatch: 0,
+    locationMatch: 0,
+    backgroundCheckMatch: 0,
+  };
+  let weighted = 0;
+  let totalWeight = 0;
+
+  const jobSkills = job.workerCriteria?.required?.skills?.length
+    ? job.workerCriteria.required.skills
+    : job.supportDetails?.categories || [];
+  const workerSkills = mi.skillTags?.length ? mi.skillTags : worker.skillTags || [];
+
+  if (jobSkills.length > 0 && workerSkills.length > 0) {
+    const js = new Set(jobSkills.map((s) => String(s).toLowerCase()));
+    const ws = new Set(workerSkills.map((s) => String(s).toLowerCase()));
+    const common = [...js].filter((s) => ws.has(s));
+    breakdown.skillsMatch = (common.length / js.size) * 100;
+    weighted += breakdown.skillsMatch * 2;
+    totalWeight += 2;
+  }
+
+  const regions = job.supportDetails?.serviceRegions || [];
+  const suburb = (mi.suburb || worker.availability?.suburb || '').toLowerCase();
+  if (regions.length > 0 && suburb) {
+    const hit = regions.some((r) => suburb.includes(String(r).toLowerCase()));
+    breakdown.regionsMatch = hit ? 100 : 40;
+    weighted += breakdown.regionsMatch;
+    totalWeight += 1;
+  }
+
+  const years = mi.yearsExperience || 0;
+  if (years >= 5) breakdown.experienceMatch = 100;
+  else if (years >= 3) breakdown.experienceMatch = 85;
+  else if (years >= 1) breakdown.experienceMatch = 70;
+  else breakdown.experienceMatch = 50;
+  weighted += breakdown.experienceMatch * 1.5;
+  totalWeight += 1.5;
+
+  let bgScore = 50;
+  const bg = job.workerCriteria?.required?.backgroundCheck;
+  if (bg?.required) {
+    const type = bg.type || 'none';
+    let ok = true;
+    if ((type === 'ndis_screening' || type === 'all') && !mi.hasNdisScreening) ok = false;
+    if ((type === 'police_check' || type === 'all') && !mi.hasPoliceCheck) ok = false;
+    if ((type === 'working_with_children' || type === 'all') && !mi.hasWwcc) ok = false;
+    bgScore = ok ? 100 : 0;
+  } else if (mi.hasNdisScreening || mi.hasPoliceCheck) {
+    bgScore = 80;
+  }
+  breakdown.backgroundCheckMatch = bgScore;
+  weighted += bgScore;
+  totalWeight += 1;
+
+  breakdown.locationMatch = suburb ? 70 : 40;
+  weighted += breakdown.locationMatch;
+  totalWeight += 1;
+
+  const total = totalWeight > 0 ? weighted / totalWeight : 0;
+  return {
+    total: Math.round(Math.min(100, Math.max(0, total)) * 10) / 10,
+    breakdown,
+  };
+}
 
 /**
  * Calculate match score between job and worker
@@ -1068,12 +1111,14 @@ jobSchema.methods.addApplicant = async function(workerId, worker = null) {
     throw new Error('Worker has already applied to this job');
   }
   
-  // Fetch worker if not provided
+  // Fetch WorkerProfile if not provided (matchIndex-based scoring)
   if (!worker) {
-    const Worker = mongoose.model('Worker') || mongoose.model('User');
-    worker = await Worker.findById(workerId);
+    const WorkerProfile = mongoose.model('WorkerProfile');
+    worker = await WorkerProfile.findOne({
+      $or: [{ _id: workerId }, { user: workerId }],
+    }).lean();
     if (!worker) {
-      throw new Error('Worker not found');
+      throw new Error('Worker profile not found');
     }
   }
   
@@ -1082,13 +1127,13 @@ jobSchema.methods.addApplicant = async function(workerId, worker = null) {
   let matchFactors = null;
   
   if (worker) {
-    const scoreResult = calculateMatchScore(this, worker);
+    const scoreResult = calculateJobWorkerMatchScore(this, worker);
     matchScore = scoreResult.total;
     matchFactors = {
       skillsMatch: scoreResult.breakdown.skillsMatch,
       experienceMatch: scoreResult.breakdown.experienceMatch,
       locationMatch: scoreResult.breakdown.locationMatch,
-      culturalFit: scoreResult.breakdown.genderMatch // Simplified cultural fit
+      culturalFit: scoreResult.breakdown.backgroundCheckMatch,
     };
   }
   

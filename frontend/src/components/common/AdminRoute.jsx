@@ -20,7 +20,9 @@ const AdminRoute = ({ children }) => {
   }
 
   if (isAuthenticated && user?.role !== 'admin') {
-    return <Navigate to="/dashboard" replace />;
+    if (user?.role === 'worker') return <Navigate to="/overview" replace />;
+    if (user?.role === 'client') return <Navigate to="/client-dashboard" replace />;
+    return <Navigate to="/" replace />;
   }
 
   return (

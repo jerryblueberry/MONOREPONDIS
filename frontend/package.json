@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:install": "playwright install chromium"
   },
   "dependencies": {
     "@cloudinary/url-gen": "^1.21.0",
@@ -67,6 +70,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.21.0",
+    "@playwright/test": "^1.65.1",
     "@types/react": "^18.2.62",
     "@types/react-dom": "^18.2.21",
     "@vitejs/plugin-react": "^4.3.1",

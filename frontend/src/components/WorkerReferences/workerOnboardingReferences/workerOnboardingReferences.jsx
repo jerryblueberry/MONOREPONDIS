@@ -4,8 +4,17 @@ import { Button } from '../../ui/button/button';
 import { TextField } from '../../ui/fields';
 import { PhoneNumberField, phoneFieldError, splitStoredPhone, toE164 } from '../../ui/fields/PhoneField';
 import { cn } from '../../../lib/cn';
+import { StatusBanner } from '../../ClientComponents/ClientSettings/SettingsPrimitives';
 
 const fieldChrome = 'bg-bg-secondary focus-within:bg-bg-primary';
+
+const statusBadge = (ref) => {
+  const status = ref?.status || (ref?.verified ? 'verified' : 'pending');
+  if (status === 'verified') return { variant: 'success', label: 'Verified' };
+  if (status === 'declined') return { variant: 'error', label: 'Declined' };
+  if (status === 'invited') return { variant: 'brand', label: 'Invited' };
+  return { variant: 'gray', label: 'Pending' };
+};
 
 const WorkerOnboardingReferences = ({
   references,
@@ -54,17 +63,38 @@ const WorkerOnboardingReferences = ({
 
   const formMessage = formErrors?.refLimit || formErrors?.references || '';
 
+  const completedCount = filledReferences.filter(
+    (r) => r.name && r.email && r.phone && r.position
+  ).length;
+  const verifiedCount = filledReferences.filter(
+    (r) => r.verified || r.status === 'verified'
+  ).length;
+
   return (
-    <div className="flex w-full min-w-0 flex-col gap-4">
+    <div className="flex w-full min-w-0 flex-col gap-5 rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-body-md font-medium text-fg-primary">Professional references</h2>
+          <h2 className="text-body-md font-semibold text-fg-primary">Professional references</h2>
           <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary">
-            Provide two people who can confirm your experience. Both are required.
+            Provide two people who can confirm your experience. Both contacts are required to continue; verification can finish after onboarding.
           </p>
         </div>
-        <Badge variant="error" fill="subtle" size="lg">Required</Badge>
+        <Badge
+          variant={completedCount >= maxReferences ? 'success' : 'error'}
+          fill="subtle"
+          size="lg"
+        >
+          {completedCount >= maxReferences ? 'Complete' : 'Required'}
+        </Badge>
       </div>
+
+      {completedCount > 0 ? (
+        <StatusBanner variant="info" title="Reference progress">
+          {completedCount}/{maxReferences} contacts submitted
+          {verifiedCount > 0 ? ` · ${verifiedCount} verified` : ''}.
+          Unique email and phone are required for each person.
+        </StatusBanner>
+      ) : null}
 
       {formMessage ? (
         <p role="alert" className="rounded-sm border border-border-error bg-bg-error-subtle px-4 py-3 text-body-sm text-fg-error">
@@ -74,6 +104,7 @@ const WorkerOnboardingReferences = ({
 
       <div className="flex flex-col items-stretch gap-4 lg:flex-row lg:items-start lg:gap-6">
         {filledReferences.map((ref, index) => {
+          const badge = statusBadge(ref);
           const nameInvalid = Boolean(formErrors?.[`ref${index}_name`])
             || duplicateIndexSets.name.has(index)
             || (Boolean(ref.name) && !isValidName(ref.name));
@@ -113,9 +144,14 @@ const WorkerOnboardingReferences = ({
             >
               <div className="flex items-start justify-between gap-3 border-b border-border-default px-4 py-4">
                 <div className="min-w-0">
-                  <h3 id={`reference-${index}-title`} className="text-body-md font-medium text-fg-primary">
-                    {ref.name?.trim() || `Reference ${index + 1}`}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 id={`reference-${index}-title`} className="text-body-md font-medium text-fg-primary">
+                      {ref.name?.trim() || `Reference ${index + 1}`}
+                    </h3>
+                    <Badge variant={badge.variant} fill="subtle" size="lg">
+                      {badge.label}
+                    </Badge>
+                  </div>
                   <p className="mt-1 truncate text-body-sm text-fg-secondary">{subtitle}</p>
                 </div>
                 {cardErrors.length ? (

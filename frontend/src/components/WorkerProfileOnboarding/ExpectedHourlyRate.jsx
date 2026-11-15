@@ -118,7 +118,7 @@ const ExpectedHourlyRate = ({
         </p>
       </div>
 
-      <div className="w-full">
+      <div className="w-full max-w-xs">
         <Input
           id="expectedHourlyRate"
           name="expectedHourlyRate"

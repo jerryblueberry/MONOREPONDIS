@@ -43,6 +43,8 @@ const readBoolean = (value, field, next) => {
   return null;
 };
 
+const KNOWN_PERMISSIONS = Object.freeze(['timesheet:forceApprove']);
+
 const toUserRow = (doc) => ({
   id: doc._id,
   firstName: doc.firstName,
@@ -51,6 +53,7 @@ const toUserRow = (doc) => ({
   email: doc.email,
   phone: doc.phone || null,
   role: doc.role,
+  permissions: Array.isArray(doc.permissions) ? doc.permissions : [],
   isVerified: Boolean(doc.isVerified),
   active: doc.active !== false,
   accountLocked: Boolean(doc.accountLocked),
@@ -226,6 +229,7 @@ const loadAccount = async (id) => {
         email: 1,
         phone: 1,
         role: 1,
+        permissions: 1,
         isVerified: 1,
         active: 1,
         accountLocked: 1,
@@ -379,7 +383,7 @@ exports.getUserActivity = asyncHandler(async (req, res, next) => {
   });
 });
 
-const ACCOUNT_FIELDS = ['active', 'accountLocked', 'isVerified'];
+const ACCOUNT_FIELDS = ['active', 'accountLocked', 'isVerified', 'permissions'];
 
 exports.updateUserAccount = asyncHandler(async (req, res, next) => {
   const id = userId(req.params.id, next);
@@ -391,13 +395,26 @@ exports.updateUserAccount = asyncHandler(async (req, res, next) => {
   }
 
   const updates = {};
-  for (const field of ACCOUNT_FIELDS) {
+  for (const field of ['active', 'accountLocked', 'isVerified']) {
     if (req.body[field] === undefined) continue;
     if (typeof req.body[field] !== 'boolean') {
       return next(new AppError(`${field} must be true or false`, 400));
     }
     updates[field] = req.body[field];
   }
+
+  if (req.body.permissions !== undefined) {
+    if (!Array.isArray(req.body.permissions)) {
+      return next(new AppError('permissions must be an array of strings', 400));
+    }
+    const nextPerms = [...new Set(req.body.permissions.map(String))];
+    const invalid = nextPerms.filter((p) => !KNOWN_PERMISSIONS.includes(p));
+    if (invalid.length) {
+      return next(new AppError(`Unknown permissions: ${invalid.join(', ')}`, 400));
+    }
+    updates.permissions = nextPerms;
+  }
+
   if (!Object.keys(updates).length) {
     return next(new AppError(`Send one of: ${ACCOUNT_FIELDS.join(', ')}`, 400));
   }
@@ -408,7 +425,7 @@ exports.updateUserAccount = asyncHandler(async (req, res, next) => {
   }
   if (updates.accountLocked === false) updates.lockUntil = null;
 
-  const beforeDoc = await User.findById(id).select('active accountLocked isVerified').lean();
+  const beforeDoc = await User.findById(id).select('active accountLocked isVerified permissions').lean();
   const result = await User.updateOne({ _id: id }, { $set: updates });
   if (!result.matchedCount) return next(new AppError('User not found', 404));
 

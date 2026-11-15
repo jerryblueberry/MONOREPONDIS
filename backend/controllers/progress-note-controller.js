@@ -1,318 +1,259 @@
-const ProgressNote = require('../models/ProgressNote/progress-note-model');
-const TimeSheet = require('../models/TimeSheet/time-sheet-model');
 const { validationResult } = require('express-validator');
+const ProgressNoteService = require('../services/progressNoteService');
 const { ApiResponse } = require('../utils/apiResponse');
-const AppError = require('../utils/appError');
-const mongoose = require('mongoose');
-const { getPaginationOptions, buildFilterQuery } = require('../utils/queryHelpers')
 const { logger } = require('../config/logger');
-const progressNoteModel = require('../models/ProgressNote/progress-note-model');
-const AuditLog = require('../models/AuditLog/audit-log-model');
-const AuditService = require('../services/auditService');
+const AppError = require('../utils/appError');
 
-
-// Helper function for building sort options
-const buildSortOptions = (sortParam, hasSearch) => {
-  const sortMap = {
-    'newest': { createdAt: -1 },
-    'oldest': { createdAt: 1 },
-    'priority': { priority: -1, createdAt: -1 },
-    'category': { category: 1, createdAt: -1 },
-    'updated': { updatedAt: -1 },
-    'status': { status: 1, createdAt: -1 },
-    'client': { clientName: 1, createdAt: -1 }
-  };
-
-  if (hasSearch) {
-    return { score: { $meta: 'textScore' }, ...sortMap[sortParam] || { createdAt: -1 } };
+const sendServiceError = (res, error) => {
+  if (error instanceof AppError || error?.isOperational) {
+    return res.status(error.statusCode || 400).json(
+      new ApiResponse(error.statusCode || 400, error.message, {
+        code: error.code,
+        ...(error.serverNote ? { serverNote: error.serverNote } : {}),
+        ...(error.blockers ? { blockers: error.blockers } : {}),
+      }),
+    );
   }
-
-  return sortMap[sortParam] || { createdAt: -1 };
+  logger.error('Progress note unexpected error', { error: error.message });
+  return res.status(500).json(new ApiResponse(500, 'Unexpected error processing progress note'));
 };
 
+const requireValid = (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) {
+    res.status(400).json(new ApiResponse(400, 'Validation failed', errors.array()));
+    return false;
+  }
+  return true;
+};
 
-// Create a new Progress Note
 exports.createProgressNote = async (req, res) => {
   try {
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return AppError("Validation failed", 400);
-    }
-    const progressNoteData = {
+    if (!requireValid(req, res)) return;
+    const note = await ProgressNoteService.create(req.user, {
       ...req.body,
-
-      createdBy: req.user.id,
-
-
-    };
-    logger.info("Progress Note Data", progressNoteData);
-
-    const ProgressNote = new progressNoteModel(progressNoteData);
-    await ProgressNote.save();
-    await ProgressNote.populate(['workerId', 'createdBy', 'timesheetId']);
-    
-    // Create audit log entry for progress note creation
-    await AuditService.logProgressNoteAction({
-      entityId: ProgressNote._id,
-      action: 'created',
-      createdBy: req.user.id,
-      description: `Progress note "${ProgressNote.title}" created for client ${ProgressNote.clientName}`,
-      changes: {
-        title: ProgressNote.title,
-        category: ProgressNote.category,
-        priority: ProgressNote.priority,
-        clientName: ProgressNote.clientName
-      }
+      submit: req.body.status === 'submitted' || req.body.submit === true,
     });
-
-    res.status(201).json(
-      new ApiResponse(201, 'Progress note created successfully', ProgressNote)
-    )
+    return res.status(201).json(new ApiResponse(201, 'Progress note created successfully', note));
   } catch (error) {
-    throw new AppError(error.message || 'Error Creating Progress Note', 500);
+    return sendServiceError(res, error);
   }
-}
+};
 
-// more better verison for gettig the progress note by timehseet 
-
-// exports.getProgressNotesByTimesheet = async (req, res) => {
-//   try {
-//     const { timesheetId } = req.params;
-//     const { workerId, page = 1, limit = 10 } = req.query;
-
-//     // ✅ Always sanitize pagination inputs
-//     const numericPage = Math.max(parseInt(page, 10) || 1, 1);
-//     const numericLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
-
-//     // ✅ Always cast IDs to ObjectId for performance
-//     const filter = {
-//       workerId: new mongoose.Types.ObjectId(workerId),
-//       timesheetId: new mongoose.Types.ObjectId(timesheetId),
-//     };
-
-//     // ✅ Run queries in parallel for speed
-//     const [items, total] = await Promise.all([
-//       ProgressNote.find(filter)
-//         .sort({ createdAt: -1 })
-//         .skip((numericPage - 1) * numericLimit)
-//         .limit(numericLimit)
-//         .select("title content category priority createdAt createdBy workerId timesheetId") // ✅ only return required fields
-//         .populate("createdBy", "name email")       // ✅ minimal populate fields
-//         .populate("workerId", "fullName")          // ✅ no extra junk
-//         .populate("timesheetId", "date status")    // ✅ only lightweight fields
-//         .lean(),                                   // ✅ faster, plain JS objects
-
-//       ProgressNote.countDocuments(filter),
-//     ]);
-
-//     return res
-//       .status(200)
-//       .json(
-//         new ApiResponse(200, "Progress notes fetched successfully", {
-//           items,
-//           pagination: {
-//             page: numericPage,
-//             limit: numericLimit,
-//             total,
-//             totalPages: Math.ceil(total / numericLimit),
-//           },
-//         })
-//       );
-//   } catch (error) {
-//     console.error("Error fetching progress notes:", error);
-//     return res
-//       .status(500)
-//       .json({ success: false, message: error.message || "Server error" });
-//   }
-// };
-
-
-//  Get Progress Note by Timesheet
-// FOr the admin use it 
 exports.getProgressNotesByTimesheet = async (req, res) => {
   try {
-    const { timesheetId } = req.params;
-    const { workerId, page = 1, limit = 10 } = req.query;
-   console.log("WorkerId",workerId)
-
-    const numericPage = Math.max(parseInt(page, 10) || 1, 1);
-    const numericLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
-
-    const filter = {
-      workerId: new mongoose.Types.ObjectId(String(workerId)),
-      timesheetId: new mongoose.Types.ObjectId(String(timesheetId))
-    };
-
-
-    const [items, total] = await Promise.all([
-      progressNoteModel
-        .find(filter)
-        .sort({ createdAt: -1 })
-        .skip((numericPage - 1) * numericLimit)
-        .limit(numericLimit)
-        .populate(['createdBy', 'workerId', 'timesheetId']),
-
-      progressNoteModel.countDocuments(filter)
-    ]);
-
-    // Get audit logs for all progress notes in this timesheet
-    const progressNoteIds = items.map(item => item._id);
-    const auditLogs = progressNoteIds.length > 0 
-      ? await AuditService.getProgressNotesAuditLogs(progressNoteIds, { limit: 100 })
-      : { logs: [], pagination: { total: 0 } };
-
-    res.status(200).json(new ApiResponse(200, 'Progress notes fetched', {
-      items,
-      page: numericPage,
-      limit: numericLimit,
-      total,
-      totalPages: Math.ceil(total / numericLimit),
-      auditLogs: auditLogs.logs
-    }));
+    if (!requireValid(req, res)) return;
+    const data = await ProgressNoteService.listByTimesheet(req.user, req.params.timesheetId, {
+      page: req.query.page,
+      limit: req.query.limit,
+      workerId: req.query.workerId,
+    });
+    return res.status(200).json(new ApiResponse(200, 'Progress notes fetched', data));
   } catch (error) {
-    //   throw new AppError(error.message || 'Error fetching progress notes', 500);
-    res.status(500).json({
-      success: false,
-      message: error.message
-    })
+    return sendServiceError(res, error);
   }
 };
 
-// Update Progress Note
 exports.updateProgressNote = async (req, res) => {
   try {
-    const { id } = req.params;
-    const errors = validationResult(req);
-    if (!errors.isEmpty()) {
-      return res.status(400).json(new ApiResponse(400, "Validation failed", errors.array()));
-    }
-
-    // Get the original progress note to track changes
-    const originalNote = await progressNoteModel.findById(id);
-    if (!originalNote) {
-      return res.status(404).json(new ApiResponse(404, "Progress note not found"));
-    }
-
-    // Track changes for audit log
-    const changes = {};
-    const updateData = req.body;
-    
-    Object.keys(updateData).forEach(key => {
-      if (originalNote[key] !== updateData[key]) {
-        changes[key] = {
-          from: originalNote[key],
-          to: updateData[key]
-        };
-      }
-    });
-
-    // Update the progress note
-    const updatedNote = await progressNoteModel.findByIdAndUpdate(
-      id,
-      { ...updateData, updatedBy: req.user.id },
-      { new: true, runValidators: true }
-    ).populate(['workerId', 'createdBy', 'timesheetId']);
-
-    // Create audit log entry for update
-    await AuditService.logProgressNoteAction({
-      entityId: id,
-      action: 'updated',
-      createdBy: req.user.id,
-      description: `Progress note "${updatedNote.title}" updated`,
-      changes: Object.keys(changes).length > 0 ? changes : null
-    });
-
-    res.status(200).json(new ApiResponse(200, 'Progress note updated successfully', updatedNote));
+    if (!requireValid(req, res)) return;
+    const note = await ProgressNoteService.updateDraft(req.user, req.params.id, req.body);
+    return res.status(200).json(new ApiResponse(200, 'Progress note updated successfully', note));
   } catch (error) {
-    logger.error('Error updating progress note:', error);
-    res.status(500).json(new ApiResponse(500, error.message || 'Error updating progress note'));
+    return sendServiceError(res, error);
   }
 };
 
-// Delete Progress Note
+exports.submitProgressNote = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const note = await ProgressNoteService.submit(req.user, req.params.id, {
+      lateReason: req.body.lateReason,
+    });
+    return res.status(200).json(new ApiResponse(200, 'Progress note submitted successfully', note));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.addAddendum = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const note = await ProgressNoteService.addAddendum(req.user, req.params.id, {
+      reason: req.body.reason,
+      body: req.body.body,
+    });
+    return res.status(200).json(new ApiResponse(200, 'Addendum added successfully', note));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+/** Soft-discard draft or soft-archive locked note. Never hard-deletes. */
 exports.deleteProgressNote = async (req, res) => {
   try {
-    const { id } = req.params;
-
-    const progressNote = await progressNoteModel.findById(id);
-    if (!progressNote) {
-      return res.status(404).json(new ApiResponse(404, "Progress note not found"));
-    }
-
-    // Create audit log entry before deletion
-    await AuditService.logProgressNoteAction({
-      entityId: id,
-      action: 'deleted',
-      createdBy: req.user.id,
-      description: `Progress note "${progressNote.title}" deleted`,
-      changes: {
-        title: progressNote.title,
-        category: progressNote.category,
-        clientName: progressNote.clientName
-      }
+    if (!requireValid(req, res)) return;
+    const result = await ProgressNoteService.softRemove(req.user, req.params.id, {
+      reason: req.body?.reason || req.query?.reason,
     });
-
-    // Delete the progress note
-    await progressNoteModel.findByIdAndDelete(id);
-
-    res.status(200).json(new ApiResponse(200, 'Progress note deleted successfully'));
+    const message =
+      result.outcome === 'discarded'
+        ? 'Draft discarded successfully'
+        : 'Progress note archived successfully';
+    return res.status(200).json(new ApiResponse(200, message, result));
   } catch (error) {
-    logger.error('Error deleting progress note:', error);
-    res.status(500).json(new ApiResponse(500, error.message || 'Error deleting progress note'));
+    return sendServiceError(res, error);
   }
 };
 
-// Get single Progress Note with audit logs
 exports.getProgressNoteById = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { includeAuditLogs = 'false' } = req.query;
-
-    const progressNote = await progressNoteModel.findById(id)
-      .populate(['workerId', 'createdBy', 'timesheetId']);
-
-    if (!progressNote) {
-      return res.status(404).json(new ApiResponse(404, "Progress note not found"));
-    }
-
-    let auditLogs = null;
-    if (includeAuditLogs === 'true') {
-      const auditData = await AuditService.getAuditLogs('ProgressNote', id, { limit: 50 });
-      auditLogs = auditData.logs;
-    }
-
-    const responseData = {
-      progressNote,
-      ...(auditLogs && { auditLogs })
-    };
-
-    res.status(200).json(new ApiResponse(200, 'Progress note fetched successfully', responseData));
+    if (!requireValid(req, res)) return;
+    const data = await ProgressNoteService.getById(req.user, req.params.id, {
+      includeAuditLogs: req.query.includeAuditLogs === 'true',
+    });
+    return res.status(200).json(new ApiResponse(200, 'Progress note fetched successfully', data));
   } catch (error) {
-    logger.error('Error fetching progress note:', error);
-    res.status(500).json(new ApiResponse(500, error.message || 'Error fetching progress note'));
+    return sendServiceError(res, error);
   }
 };
 
-// Get audit logs for a specific progress note
 exports.getProgressNoteAuditLogs = async (req, res) => {
   try {
-    const { id } = req.params;
-    const { page = 1, limit = 20 } = req.query;
-
-    // Verify progress note exists
-    const progressNote = await progressNoteModel.findById(id);
-    if (!progressNote) {
-      return res.status(404).json(new ApiResponse(404, "Progress note not found"));
-    }
-
-    const auditData = await AuditService.getAuditLogs('ProgressNote', id, { 
-      page: parseInt(page), 
-      limit: parseInt(limit) 
+    if (!requireValid(req, res)) return;
+    const auditData = await ProgressNoteService.getAuditLogs(req.user, req.params.id, {
+      page: req.query.page,
+      limit: req.query.limit,
     });
-
-    res.status(200).json(new ApiResponse(200, 'Audit logs fetched successfully', auditData));
+    return res.status(200).json(new ApiResponse(200, 'Audit logs fetched successfully', auditData));
   } catch (error) {
-    logger.error('Error fetching audit logs:', error);
-    res.status(500).json(new ApiResponse(500, error.message || 'Error fetching audit logs'));
+    return sendServiceError(res, error);
+  }
+};
+
+exports.reviewProgressNote = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const note = await ProgressNoteService.review(req.user, req.params.id, {
+      decision: req.body.decision,
+      comment: req.body.comment,
+    });
+    return res.status(200).json(new ApiResponse(200, 'Progress note reviewed', note));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.listProgressNotesForReview = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const data = await ProgressNoteService.listForReview(req.user, {
+      page: req.query.page,
+      limit: req.query.limit,
+      clientName: req.query.clientName,
+      startDate: req.query.startDate,
+      endDate: req.query.endDate,
+      status: req.query.status,
+    });
+    return res.status(200).json(new ApiResponse(200, 'Review queue fetched', data));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.requestProgressNoteCorrection = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const note = await ProgressNoteService.requestCorrection(req.user, req.params.id, {
+      reason: req.body.reason,
+    });
+    return res
+      .status(200)
+      .json(new ApiResponse(200, 'Correction request recorded', note));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.listProgressNoteTemplates = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const includeInactive =
+      req.query.includeInactive === 'true' || req.query.includeInactive === '1';
+    const templates = await ProgressNoteService.listTemplates(req.user, { includeInactive });
+    return res.status(200).json(new ApiResponse(200, 'Templates fetched', templates));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.getProgressNoteTemplate = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const template = await ProgressNoteService.getTemplate(req.user, req.params.templateId);
+    return res.status(200).json(new ApiResponse(200, 'Template fetched', template));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.createProgressNoteTemplate = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const template = await ProgressNoteService.createTemplate(req.user, req.body);
+    return res.status(201).json(new ApiResponse(201, 'Template created', template));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.updateProgressNoteTemplate = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const template = await ProgressNoteService.updateTemplate(
+      req.user,
+      req.params.templateId,
+      req.body,
+    );
+    return res.status(200).json(new ApiResponse(200, 'Template updated', template));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.deactivateProgressNoteTemplate = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const template = await ProgressNoteService.deactivateTemplate(
+      req.user,
+      req.params.templateId,
+    );
+    return res.status(200).json(new ApiResponse(200, 'Template deactivated', template));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.addProgressNoteAttachment = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const note = await ProgressNoteService.addAttachment(req.user, req.params.id, req.body);
+    return res.status(200).json(new ApiResponse(200, 'Attachment added', note));
+  } catch (error) {
+    return sendServiceError(res, error);
+  }
+};
+
+exports.removeProgressNoteAttachment = async (req, res) => {
+  try {
+    if (!requireValid(req, res)) return;
+    const note = await ProgressNoteService.removeAttachment(
+      req.user,
+      req.params.id,
+      req.params.attachmentId,
+    );
+    return res.status(200).json(new ApiResponse(200, 'Attachment removed', note));
+  } catch (error) {
+    return sendServiceError(res, error);
   }
 };

@@ -87,11 +87,27 @@ exports.getClients = asyncHandler(async (req, res, next) => {
     // clientProfileSchema.index({ organizationName: 'text', ndisNumber: 'text', 'address.suburb': 'text' });
     const search = prepareSearchTerm(req.query.search);
     if (search) {
-      // Use regex on indexed fields (more efficient than unindexed regex)
+      // Match org name / NDIS / suburb, plus linked user name/email for individuals
+      const User = require('../../models/user-model');
+      const matchingUsers = await User.find({
+        role: 'client',
+        $or: [
+          { firstName: { $regex: search, $options: 'i' } },
+          { lastName: { $regex: search, $options: 'i' } },
+          { email: { $regex: search, $options: 'i' } },
+        ],
+      })
+        .select('_id')
+        .limit(50)
+        .lean();
+
       queryFilter.$or = [
         { organizationName: { $regex: search, $options: 'i' } },
         { ndisNumber: { $regex: search, $options: 'i' } },
-        { 'address.suburb': { $regex: search, $options: 'i' } }
+        { 'address.suburb': { $regex: search, $options: 'i' } },
+        ...(matchingUsers.length
+          ? [{ user: { $in: matchingUsers.map((u) => u._id) } }]
+          : []),
       ];
     }
 
@@ -284,9 +300,15 @@ exports.updateClientById = asyncHandler(async (req, res, next) => {
       // Remove status from updatePayload temporarily to use model method
       const statusValue = updatePayload.status;
       delete updatePayload.status;
+
+      const rejectionReason =
+        typeof req.body?.rejectionReason === 'string' ? req.body.rejectionReason.trim() : '';
+      if (statusValue === 'rejected' && !rejectionReason) {
+        return next(new AppError('rejectionReason is required when status is rejected', 400));
+      }
       
       doc.set(updatePayload);
-      doc.updateStatus(statusValue, adminId);
+      doc.updateStatus(statusValue, adminId, rejectionReason || null);
       await doc.save();
       
       // Notification and audit logging are handled in model post-save hooks (best-effort)
@@ -639,6 +661,49 @@ exports.exportClients = asyncHandler(async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+/**
+ * PATCH /api/v1/admin/client/:id/documents/:documentId/verify
+ * Body: { verified: boolean, notes? }
+ */
+exports.verifyClientDocument = asyncHandler(async (req, res, next) => {
+  const { id, documentId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(documentId)) {
+    return next(new AppError('Invalid client or document id', 400));
+  }
+
+  const verified = req.body.verified !== false;
+  const profile = await ClientProfile.findById(id);
+  if (!profile) return next(new AppError('Client not found', 404));
+
+  const doc = profile.documents?.id(documentId);
+  if (!doc) return next(new AppError('Document not found', 404));
+
+  const previous = { verified: doc.verified, verifiedAt: doc.verifiedAt };
+  doc.verified = verified;
+  doc.verifiedBy = verified ? req.user._id : undefined;
+  doc.verifiedAt = verified ? new Date() : undefined;
+  if (req.body.notes !== undefined) doc.notes = String(req.body.notes || '').trim();
+
+  profile.changeHistory = profile.changeHistory || [];
+  profile.changeHistory.push({
+    field: `documents.${documentId}.verified`,
+    oldValue: previous.verified,
+    newValue: verified,
+    changedBy: req.user._id,
+    changedAt: new Date(),
+    changeType: 'status_change',
+    reason: 'admin_document_verify',
+  });
+  if (profile.changeHistory.length > 100) {
+    profile.changeHistory = profile.changeHistory.slice(-100);
+  }
+  profile.lastModifiedBy = req.user._id;
+  profile.lastModifiedAt = new Date();
+  await profile.save();
+
+  return sendSuccess(res, 200, { document: doc }, null, verified ? 'Document verified' : 'Document unmarked');
 });
 
 // Helpers for CSV encoding

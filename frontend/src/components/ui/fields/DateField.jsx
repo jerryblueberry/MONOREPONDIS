@@ -291,6 +291,8 @@ export function DateField({
   maxDate: maxDateProp,
   error = false,
   placeholder = 'DD/MM/YYYY',
+  /** Match sibling filter/form fields. Filter rows use md (h-10); stacked forms may pass lg. */
+  size = 'md',
   className = '',
 }) {
   const reactId = useId();
@@ -427,7 +429,7 @@ export function DateField({
       <Input
         id={id}
         name={name}
-        size="lg"
+        size={size}
         value={text}
         disabled={disabled}
         inputMode="numeric"
@@ -518,6 +520,7 @@ DateField.propTypes = {
   maxDate: PropTypes.instanceOf(Date),
   error: PropTypes.bool,
   placeholder: PropTypes.string,
+  size: PropTypes.oneOf(['sm', 'md', 'lg', 'xl', '2xl']),
   className: PropTypes.string,
 };
 

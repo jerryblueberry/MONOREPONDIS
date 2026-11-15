@@ -5,3 +5,4 @@ export { CurrencyField } from './CurrencyField';
 export { PhoneField, PhoneNumberField, phoneFieldError, toE164 } from './PhoneField';
 export { DateField } from './DateField';
 export { TimeField } from './TimeField';
+export { SuburbSearchField } from './SuburbSearchField';

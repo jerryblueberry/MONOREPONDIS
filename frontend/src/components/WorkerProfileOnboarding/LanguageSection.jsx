@@ -10,6 +10,7 @@ import {
   SelectV2,
   SelectValue,
 } from '../ui/select/select';
+import { cn } from '../../lib/cn';
 import useOnboardingStore from '../../stores/useOnboardingStore';
 import { shallow } from 'zustand/shallow';
 
@@ -44,7 +45,7 @@ const VALIDATION_RULES = {
 
 /**
  * LanguageSection — languages with proficiency.
- * Validation and store wiring unchanged; UI matches profile edit Paubha fields.
+ * When languages already exist, list rows lead for easier review.
  */
 const LanguageSection = ({
   disabled = false,
@@ -235,6 +236,7 @@ const LanguageSection = ({
   );
 
   const atMax = languages.length >= VALIDATION_RULES.languages.maxCount;
+  const hasLanguages = languages.length > 0;
   const sectionError =
     showErrors && localErrors.languages ? localErrors.languages : null;
 
@@ -249,7 +251,9 @@ const LanguageSection = ({
             Languages Spoken
           </h2>
           <p className="mt-1 text-body-sm text-fg-secondary">
-            Select or add your communication languages
+            {hasLanguages
+              ? 'Confirm each language and proficiency. Adjust or remove as needed.'
+              : 'Select or add your communication languages'}
           </p>
         </div>
         <p
@@ -261,67 +265,140 @@ const LanguageSection = ({
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9.5rem_auto] sm:items-start">
-        <TextField
-          label="Language"
-          id="newLanguage"
-          placeholder="e.g. English"
-          value={newLanguage}
-          onChange={handleNewLanguageChange}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              handleAddLanguage();
-            }
-          }}
-          error={localErrors.newLanguage}
-          maxLength={30}
-          disabled={disabled || atMax}
-        />
-        <div className="min-w-0">
-          <p className="text-body-sm font-medium text-fg-primary">Level</p>
-          <SelectV2
-            value={languageProficiency}
-            onValueChange={setLanguageProficiency}
-            disabled={disabled || atMax}
-          >
-            <SelectTriggerV2
-              size="lg"
-              className="mt-1.5 w-full cursor-pointer bg-bg-secondary hover:bg-bg-primary"
-            >
-              <SelectValue placeholder="Level" />
-            </SelectTriggerV2>
-            <SelectContentV2>
-              {PROFICIENCY_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContentV2>
-          </SelectV2>
-        </div>
-        <Button
-          type="button"
-          variant="primary"
-          size="lg"
-          leadingIcon={<Plus />}
-          onClick={handleAddLanguage}
-          disabled={disabled || !newLanguage.trim() || atMax}
-          className="w-full cursor-pointer sm:mt-[1.625rem] sm:w-auto"
-        >
-          Add
-        </Button>
-      </div>
+      {hasLanguages ? (
+        <ul className="flex flex-col divide-y divide-border-default overflow-hidden rounded-md border border-border-default bg-bg-primary">
+          {languages.map((lang, index) => {
+            const languageName = getLanguageName(lang) || 'Unknown';
+            const key = `${languageName}-${index}`;
+
+            return (
+              <li
+                key={key}
+                className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:flex-nowrap sm:gap-3"
+              >
+                <p className="min-w-0 flex-1 truncate text-body-sm font-medium text-fg-primary">
+                  {languageName}
+                </p>
+                <SelectV2
+                  value={lang.proficiency || 'fluent'}
+                  onValueChange={(next) =>
+                    handleUpdateProficiency(languageName, next)
+                  }
+                  disabled={disabled}
+                >
+                  <SelectTriggerV2
+                    size="md"
+                    aria-label={`${languageName} proficiency`}
+                    className={cn(
+                      'h-10 w-full cursor-pointer bg-bg-secondary px-3 sm:w-40',
+                      'focus-visible:border focus-visible:border-border-brand focus-visible:bg-bg-primary focus-visible:shadow-none focus-visible:ring-0',
+                    )}
+                  >
+                    <SelectValue />
+                  </SelectTriggerV2>
+                  <SelectContentV2>
+                    {PROFICIENCY_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContentV2>
+                </SelectV2>
+                <button
+                  type="button"
+                  aria-label={`Remove ${languageName}`}
+                  disabled={disabled}
+                  onClick={() => handleRemoveLanguage(lang)}
+                  className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-sm text-fg-tertiary hover:bg-bg-secondary hover:text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:text-fg-disabled"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-body-sm text-fg-secondary">No languages added yet.</p>
+      )}
 
       {atMax ? (
-        <p
-          className="rounded-sm border border-border-brand bg-bg-brand-subtle px-3 py-2 text-body-sm text-fg-brand"
-          role="status"
-        >
-          You've added the maximum of {VALIDATION_RULES.languages.maxCount}{' '}
-          languages. Remove one below to add a different language.
+        <p className="text-body-sm text-fg-secondary" role="status">
+          Maximum of {VALIDATION_RULES.languages.maxCount} languages. Remove one above to add another.
         </p>
-      ) : null}
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_9.5rem_auto] sm:items-start">
+            <TextField
+              label="Language"
+              id="newLanguage"
+              placeholder="e.g. English"
+              value={newLanguage}
+              onChange={handleNewLanguageChange}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddLanguage();
+                }
+              }}
+              error={localErrors.newLanguage}
+              maxLength={30}
+              disabled={disabled}
+            />
+            <div className="min-w-0">
+              <p className="text-ui-sm font-medium text-fg-primary">Level</p>
+              <SelectV2
+                value={languageProficiency}
+                onValueChange={setLanguageProficiency}
+                disabled={disabled}
+              >
+                <SelectTriggerV2
+                  size="lg"
+                  className="mt-1.5 w-full cursor-pointer bg-bg-secondary px-3 focus-visible:border focus-visible:border-border-brand focus-visible:bg-bg-primary focus-visible:shadow-none focus-visible:ring-0"
+                >
+                  <SelectValue placeholder="Level" />
+                </SelectTriggerV2>
+                <SelectContentV2>
+                  {PROFICIENCY_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContentV2>
+              </SelectV2>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              leadingIcon={<Plus />}
+              onClick={handleAddLanguage}
+              disabled={disabled || !newLanguage.trim()}
+              className="w-full cursor-pointer sm:mt-[1.625rem] sm:w-auto"
+            >
+              Add
+            </Button>
+          </div>
+
+          {!hasLanguages && availablePresets.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-ui-sm font-medium text-fg-primary">Popular languages</p>
+              <div className="flex flex-wrap gap-2">
+                {availablePresets.slice(0, 8).map((language) => (
+                  <button
+                    key={language}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => handleSuggestedLanguageClick(language)}
+                    className="inline-flex cursor-pointer items-center rounded-sm border border-border-default bg-bg-primary px-3 py-1.5 text-body-sm font-medium text-fg-primary hover:border-border-brand hover:bg-bg-brand-subtle hover:text-fg-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:border-border-disabled disabled:bg-bg-disabled disabled:text-fg-disabled"
+                  >
+                    {language}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
 
       {sectionError ? (
         <div className="flex flex-col gap-0.5" role="alert">
@@ -332,80 +409,6 @@ const LanguageSection = ({
           </p>
         </div>
       ) : null}
-
-      {!atMax && availablePresets.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-body-sm font-medium text-fg-primary">Popular languages</p>
-          <div className="flex flex-wrap gap-2">
-            {availablePresets.slice(0, 8).map((language) => (
-              <button
-                key={language}
-                type="button"
-                disabled={disabled}
-                onClick={() => handleSuggestedLanguageClick(language)}
-                className="inline-flex cursor-pointer items-center rounded-sm border border-border-strong bg-bg-primary px-3 py-1.5 text-body-sm font-medium text-fg-primary hover:border-border-brand hover:bg-bg-brand-subtle hover:text-fg-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:border-border-disabled disabled:bg-bg-disabled disabled:text-fg-disabled"
-              >
-                {language}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {languages.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-body-sm font-medium text-fg-primary">Your languages</p>
-          <ul className="flex flex-wrap gap-2">
-            {languages.map((lang, index) => {
-              const languageName = getLanguageName(lang) || 'Unknown';
-              const key = `${languageName}-${index}`;
-
-              return (
-                <li key={key}>
-                  <span className="inline-flex max-w-full items-center gap-2 rounded-sm border border-border-brand bg-bg-brand-subtle py-1 pl-3 pr-1 shadow-xs">
-                    <span className="min-w-0 truncate text-body-sm font-medium text-fg-brand">
-                      {languageName}
-                    </span>
-                    <SelectV2
-                      value={lang.proficiency || 'fluent'}
-                      onValueChange={(next) =>
-                        handleUpdateProficiency(languageName, next)
-                      }
-                      disabled={disabled}
-                    >
-                      <SelectTriggerV2
-                        size="sm"
-                        aria-label={`${languageName} proficiency`}
-                        className="h-8 w-[7.25rem] shrink-0 cursor-pointer border border-border-brand bg-bg-primary px-2 text-body-sm font-medium text-fg-primary shadow-none hover:bg-bg-secondary focus-visible:shadow-[var(--shadow-glow-focus)]"
-                      >
-                        <SelectValue />
-                      </SelectTriggerV2>
-                      <SelectContentV2>
-                        {PROFICIENCY_OPTIONS.map((option) => (
-                          <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContentV2>
-                    </SelectV2>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${languageName}`}
-                      disabled={disabled}
-                      onClick={() => handleRemoveLanguage(lang)}
-                      className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-fg-error hover:bg-bg-error-subtle focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus-error)] disabled:cursor-not-allowed disabled:text-fg-disabled"
-                    >
-                      <X className="size-4" aria-hidden="true" />
-                    </button>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ) : (
-        <p className="text-body-sm text-fg-secondary">No languages added yet.</p>
-      )}
     </div>
   );
 };

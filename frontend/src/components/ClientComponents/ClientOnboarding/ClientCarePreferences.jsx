@@ -100,7 +100,12 @@ export default function ClientCarePreferences() {
           allergyDetails: prefs.culturalPreferences?.dietaryRequirements?.allergyDetails || '',
         },
         religiousConsiderations: {
-          faith: prefs.culturalPreferences?.religiousConsiderations?.faith || '',
+          faith: Array.isArray(prefs.culturalPreferences?.religiousConsiderations?.faith)
+            ? prefs.culturalPreferences.religiousConsiderations.faith
+            : String(prefs.culturalPreferences?.religiousConsiderations?.faith || '')
+                .split(',')
+                .map((item) => item.trim())
+                .filter(Boolean),
           observances: prefs.culturalPreferences?.religiousConsiderations?.observances || [],
           genderSensitivity: prefs.culturalPreferences?.religiousConsiderations?.genderSensitivity || false,
         },

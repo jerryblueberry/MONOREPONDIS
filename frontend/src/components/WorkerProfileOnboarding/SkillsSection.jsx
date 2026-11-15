@@ -25,7 +25,7 @@ const VALIDATION_RULES = {
 
 /**
  * SkillsSection — add/remove skills with popular presets.
- * Validation and store wiring unchanged; UI uses Paubha fields/badges.
+ * When skills already exist (e.g. from CV), chips lead so review is first.
  */
 const SkillsSection = ({
   disabled = false,
@@ -146,6 +146,7 @@ const SkillsSection = ({
   );
 
   const atMax = skills.length >= VALIDATION_RULES.skillTags.maxCount;
+  const hasSkills = skills.length > 0;
   const sectionError = showErrors && localErrors.skillTags ? localErrors.skillTags : null;
 
   return (
@@ -159,7 +160,9 @@ const SkillsSection = ({
             Skills & Expertise
           </h2>
           <p className="mt-1 text-body-sm text-fg-secondary">
-            Add your specialized skills to showcase your expertise
+            {hasSkills
+              ? 'Review the skills from your CV. Remove any that do not apply, or add more below.'
+              : 'Add your specialized skills to showcase your expertise'}
           </p>
         </div>
         <p
@@ -171,97 +174,92 @@ const SkillsSection = ({
         </p>
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-        <TextField
-          className="min-w-0 flex-1"
-          label="Add a skill"
-          id="newSkill"
-          placeholder="e.g. Personal Care"
-          value={newSkill}
-          onChange={handleNewSkillChange}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              handleAddSkill();
-            }
-          }}
-          error={localErrors.newSkill}
-          maxLength={50}
-          disabled={disabled || atMax}
-        />
-        <Button
-          type="button"
-          variant="primary"
-          size="lg"
-          leadingIcon={<Plus />}
-          onClick={handleAddSkill}
-          disabled={disabled || !newSkill.trim() || atMax}
-          className="w-full shrink-0 cursor-pointer sm:mt-[1.625rem] sm:w-auto"
-        >
-          Add
-        </Button>
-      </div>
+      {hasSkills ? (
+        <ul className="flex flex-wrap gap-2">
+          {skills.map((skill) => (
+            <li key={skill}>
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-border-default bg-bg-secondary py-1.5 pl-3 pr-1 text-body-sm font-medium text-fg-primary">
+                <span className="min-w-0 truncate">{skill}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${skill}`}
+                  disabled={disabled}
+                  onClick={() => handleRemoveSkill(skill)}
+                  className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-sm text-fg-tertiary hover:bg-bg-primary hover:text-fg-primary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:text-fg-disabled"
+                >
+                  <X className="size-4" aria-hidden="true" />
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-body-sm text-fg-secondary">No skills added yet.</p>
+      )}
 
       {atMax ? (
-        <p
-          className="rounded-sm border border-border-brand bg-bg-brand-subtle px-3 py-2 text-body-sm text-fg-brand"
-          role="status"
-        >
-          You've added the maximum of {VALIDATION_RULES.skillTags.maxCount}{' '}
-          skills. Remove one below to add a different skill.
+        <p className="text-body-sm text-fg-secondary" role="status">
+          Maximum of {VALIDATION_RULES.skillTags.maxCount} skills. Remove one above to add a different skill.
         </p>
-      ) : null}
+      ) : (
+        <>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+            <TextField
+              className="min-w-0 flex-1"
+              label="Add a skill"
+              id="newSkill"
+              placeholder="e.g. Personal Care"
+              value={newSkill}
+              onChange={handleNewSkillChange}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddSkill();
+                }
+              }}
+              error={localErrors.newSkill}
+              maxLength={50}
+              disabled={disabled}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              leadingIcon={<Plus />}
+              onClick={handleAddSkill}
+              disabled={disabled || !newSkill.trim()}
+              className="w-full shrink-0 cursor-pointer sm:mt-[1.625rem] sm:w-auto"
+            >
+              Add
+            </Button>
+          </div>
+
+          {!hasSkills && availablePresets.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-ui-sm font-medium text-fg-primary">Popular skills</p>
+              <div className="flex flex-wrap gap-2">
+                {availablePresets.map((skill) => (
+                  <button
+                    key={skill}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => handleSuggestedSkillClick(skill)}
+                    className="inline-flex cursor-pointer items-center rounded-sm border border-border-default bg-bg-primary px-3 py-1.5 text-body-sm font-medium text-fg-primary hover:border-border-brand hover:bg-bg-brand-subtle hover:text-fg-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:border-border-disabled disabled:bg-bg-disabled disabled:text-fg-disabled"
+                  >
+                    {skill}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+        </>
+      )}
 
       {sectionError ? (
         <p className="text-body-sm text-fg-error" role="alert">
           {sectionError}
         </p>
       ) : null}
-
-      {!atMax && availablePresets.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-body-sm font-medium text-fg-primary">Popular skills</p>
-          <div className="flex flex-wrap gap-2">
-            {availablePresets.map((skill) => (
-              <button
-                key={skill}
-                type="button"
-                disabled={disabled}
-                onClick={() => handleSuggestedSkillClick(skill)}
-                className="inline-flex cursor-pointer items-center rounded-sm border border-border-strong bg-bg-primary px-3 py-1.5 text-body-sm font-medium text-fg-primary hover:border-border-brand hover:bg-bg-brand-subtle hover:text-fg-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:border-border-disabled disabled:bg-bg-disabled disabled:text-fg-disabled"
-              >
-                {skill}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      {skills.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <p className="text-body-sm font-medium text-fg-primary">Your skills</p>
-          <ul className="flex flex-wrap gap-2">
-            {skills.map((skill) => (
-              <li key={skill}>
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-sm border border-border-brand bg-bg-brand-subtle py-1.5 pl-3 pr-1 text-body-sm font-medium text-fg-brand shadow-xs">
-                  <span className="min-w-0 truncate">{skill}</span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${skill}`}
-                    disabled={disabled}
-                    onClick={() => handleRemoveSkill(skill)}
-                    className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-sm text-fg-error hover:bg-bg-error-subtle focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus-error)] disabled:cursor-not-allowed disabled:text-fg-disabled"
-                  >
-                    <X className="size-4" aria-hidden="true" />
-                  </button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : (
-        <p className="text-body-sm text-fg-secondary">No skills added yet.</p>
-      )}
     </div>
   );
 };

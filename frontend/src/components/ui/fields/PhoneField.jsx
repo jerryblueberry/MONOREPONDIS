@@ -166,6 +166,8 @@ export function PhoneField({
   required,
   className,
   size = 'lg',
+  /** When true, country stays fixed (e.g. Australian-only emergency contact). */
+  lockCountry = false,
   'aria-describedby': ariaDescribedBy,
   'aria-invalid': ariaInvalid,
 }) {
@@ -188,7 +190,11 @@ export function PhoneField({
       size={size}
       className={className}
       leadingAddon={(
-        <CountrySelect value={country} onChange={onCountryChange} disabled={disabled} />
+        <CountrySelect
+          value={country}
+          onChange={onCountryChange}
+          disabled={disabled || lockCountry}
+        />
       )}
     />
   );

@@ -9,7 +9,8 @@ const {
   updateOtherCertifications,
   getExpiringCertificates,
   getSystemStatus,
-  cleanupCloudinaryOrphans
+  cleanupCloudinaryOrphans,
+  runCareRecordReminders,
 } = require('../controllers/cron-controller');
 const { protect } = require('../middlewares/authMiddleware');
 
@@ -55,6 +56,13 @@ router.post('/cleanup-cloudinary', protect, cleanupCloudinaryOrphans);
  * @note    This endpoint can be used to monitor cron job system health
  */
 router.get('/health', healthCheck);
+
+/**
+ * @route   POST /api/cron/care-record-reminders
+ * @desc    Missing-note reminders + incident SLA sweep (single-run lock)
+ * @access  Public (Bearer CRON_SECRET)
+ */
+router.post('/care-record-reminders', runCareRecordReminders);
 
 // Admin-only endpoints (require authentication)
 

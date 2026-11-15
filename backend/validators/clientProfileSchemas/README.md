@@ -107,9 +107,11 @@ const validated = schemas.validatePartialUpdate({
 - Billing preferences
 - Consents
 - Locale settings
+- Notification preferences (email / SMS / in-app / quiet hours)
 - Care plan summary
 - AI metadata
-- **Schemas**: Individual update schemas for each field
+- **Schemas**: Individual update schemas for each field (`notificationPreferencesUpdateSchema`, etc.)
+- **Settings routes**: `GET|PATCH /client/settings/{general,consents,locale,notifications}` — bodies may be nested (`{ localeSettings }`) or flat field patches
 
 ### 5. Admin Fields (`adminFieldsSchema.js`)
 - System flags

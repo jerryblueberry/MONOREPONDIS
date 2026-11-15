@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { formatDistanceToNow } from 'date-fns';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowUp,
@@ -16,11 +17,12 @@ import {
 } from 'lucide-react';
 import {
   useMarkAllAsRead,
+  useMarkAsRead,
   useNotifications,
   useUnreadCount,
 } from '../../hooks/useNotifications';
-import { useAutoMarkAsRead } from '../../hooks/useAutoMarkAsRead';
 import { useConnectionStatus } from '../../hooks/useConnectionStatus';
+import { useAuth } from '../../context/AuthContext';
 import DashboardSidebar from '../../components/workerDashboard/components/DashboardSidebar/DashboardSidebar';
 import WorkerNavbar from '../../components/Navbar/WorkerNavbar';
 import { Badge } from '../../components/ui/badge';
@@ -41,6 +43,7 @@ import {
   NotificationTypeIcon,
   SORT_BY_OPTIONS,
 } from './notificationUi';
+import { getNotificationDeepLink } from './notificationDeepLink';
 
 function FilterSelect({ label, value, onValueChange, children, allValue = 'all', allLabel = 'All' }) {
   return (
@@ -57,6 +60,8 @@ function FilterSelect({ label, value, onValueChange, children, allValue = 'all',
 }
 
 const WorkerNotification = () => {
+  const navigate = useNavigate();
+  const { user } = useAuth();
   const [filterType, setFilterType] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('createdAt');
@@ -75,26 +80,15 @@ const WorkerNotification = () => {
     return () => mq.removeEventListener('change', update);
   }, []);
 
-  // Shared unread query (sidebar/drawer use the same key — no extra poll here)
+  // Shared unread cache (navbar owns the poll)
   const unreadCountQuery = useUnreadCount({
     refetchInterval: false,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
   });
   const unreadCount = unreadCountQuery.data?.data?.unreadCount || 0;
+  const markAsReadMutation = useMarkAsRead();
   const markAllAsReadMutation = useMarkAllAsRead();
-
-  const {
-    markAsReadOnHover,
-    markAsReadImmediate,
-    clearViewedCache,
-  } = useAutoMarkAsRead({
-    debounceMs: 800,
-    batchSize: 5,
-    enableOptimistic: true,
-    enableRetry: true,
-    maxRetries: 2,
-  });
 
   const { isOnline } = useConnectionStatus();
 
@@ -142,10 +136,6 @@ const WorkerNotification = () => {
   }, [notifications, searchQuery, showUnreadOnly]);
 
   useEffect(() => {
-    clearViewedCache();
-  }, [currentPage, filterType, searchQuery, clearViewedCache]);
-
-  useEffect(() => {
     setExpandedNotification(null);
   }, [filterType, searchQuery, showUnreadOnly]);
 
@@ -169,12 +159,7 @@ const WorkerNotification = () => {
   ].filter(Boolean).length;
 
   const handleMarkAllAsRead = () => {
-    markAllAsReadMutation.mutate(undefined, {
-      onSuccess: () => {
-        refetchNotifications();
-        unreadCountQuery.refetch();
-      },
-    });
+    markAllAsReadMutation.mutate();
   };
 
   const handleRefresh = () => {
@@ -188,8 +173,11 @@ const WorkerNotification = () => {
     );
 
     if (!notification.read) {
-      markAsReadImmediate(notification._id, notification.read);
+      markAsReadMutation.mutate(notification);
     }
+
+    const path = getNotificationDeepLink(notification, user?.role);
+    if (path) navigate(path);
   };
 
   const handleClearFilters = () => {
@@ -509,12 +497,6 @@ const WorkerNotification = () => {
                               : 'border-l-border-brand bg-bg-brand-subtle hover:bg-bg-secondary'
                           }`}
                           onClick={() => handleNotificationClick(notification)}
-                          onMouseEnter={() => markAsReadOnHover(notification._id, notification.read)}
-                          onTouchStart={() => {
-                            if (!notification.read) {
-                              markAsReadOnHover(notification._id, notification.read);
-                            }
-                          }}
                         >
                           <span
                             className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${

@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import PrivateRoute from './components/common/PrivateRoute';
 import ClientRoute from './components/common/ClientRoute';
+import WorkerRoute from './components/common/WorkerRoute';
 import PublicRoute from './components/common/PublicRoute';
 import Home from './pages/Home';
 import Login from './pages/auth/Login';
@@ -44,7 +45,25 @@ import AdminReference from './pages/AdminPages/ReferenceSection/AdminReference';
 import WorkerManagementDashboard from './pages/AdminPages/AdminDashboard/WorkerManagementDashboard';
 import TermsandConditions from './pages/TermsandConditions/TermsandConditions';
 import ViewAllTimesheets from './pages/AdminPages/Timesheets/ViewAllTimesheets';
+import CareRecordAuditLogs from './pages/AdminPages/Timesheets/CareRecordAuditLogs';
+import CareRecordCompliance from './pages/AdminPages/Timesheets/CareRecordCompliance';
+import CareRecordPolicySettings from './pages/AdminPages/Timesheets/CareRecordPolicySettings';
+import ProgressNoteTemplates from './pages/AdminPages/ProgressNoteTemplates/ProgressNoteTemplates';
+import AdminGeneralSettings from './pages/AdminPages/AdminSettings/AdminGeneralSettings';
+import AdminSecuritySettings from './pages/AdminPages/AdminSettings/AdminSecuritySettings';
 import WorkerTimesheet from './pages/Timesheet/WorkerTimesheet/WorkerTimesheet';
+import ClientSessions from './pages/ClientPages/ClientSessions/ClientSessions';
+import ClientWorkforceRequests from './pages/ClientPages/ClientWorkforce/ClientWorkforceRequests';
+import ClientMessages from './pages/ClientPages/ClientWorkforce/ClientMessages';
+import ClientDocuments from './pages/ClientPages/ClientDocuments/ClientDocuments';
+import ClientEngagement from './pages/ClientPages/ClientAnalytics/ClientEngagement';
+import ClientActivity from './pages/ClientPages/ClientAnalytics/ClientActivity';
+import ClientAuditLog from './pages/ClientPages/ClientAnalytics/ClientAuditLog';
+import ClientTeamMembers from './pages/ClientPages/ClientTeam/ClientTeamMembers';
+import ClientTeamInvitations from './pages/ClientPages/ClientTeam/ClientTeamInvitations';
+import ClientTeamPermissions from './pages/ClientPages/ClientTeam/ClientTeamPermissions';
+import AcceptTeamInvite from './pages/ClientPages/ClientTeam/AcceptTeamInvite';
+import WorkerMessages from './pages/WorkerDasboardPages/WorkerMessages';
 import MyProfile from './pages/WorkerDasboardPages/MyProfile';
 import AvailableJobs from './pages/WorkerDasboardPages/AvailableJobs';
 import MySchedule from './pages/WorkerDasboardPages/MySchedule';
@@ -60,13 +79,17 @@ import AllUsers from './pages/AdminPages/UserManagement/AllUsers';
 import AddUser from './pages/AdminPages/UserManagement/AddUser';
 import UserDetail from './pages/AdminPages/UserManagement/UserDetail';
 import ViewClientDetails from './pages/AdminPages/ClientManagement/ViewClientDetails';
-import ClientProfile from './pages/ClientPages/ClientProfile/ClientProfile';
 import BasicInformation from './pages/ClientPages/ClientProfile/BasicInformation';
 import Preferences from './pages/ClientPages/ClientProfile/Preferences';
 import CarePlan from './pages/ClientPages/ClientProfile/CarePlan';
 import Communication from './pages/ClientPages/ClientProfile/Communication';
 import BillingPreferences from './pages/ClientPages/BillingAndPayment/BillingPreferences';
 import Invoices from './pages/ClientPages/BillingAndPayment/Invoices';
+import GeneralSettings from './pages/ClientPages/ClientSettings/GeneralSettings';
+import LocaleSettings from './pages/ClientPages/ClientSettings/LocaleSettings';
+import NotificationSettings from './pages/ClientPages/ClientSettings/NotificationSettings';
+import ConsentsSettings from './pages/ClientPages/ClientSettings/ConsentsSettings';
+import SecuritySettings from './pages/ClientPages/ClientSettings/SecuritySettings';
 
 // Create React Query client with optimized settings    
 const queryClient = new QueryClient({
@@ -322,6 +345,13 @@ function AppRoutes() {
         }
         />
 
+        <Route path='/admin/progress-note-templates' element={
+          <AdminRoute>
+            <ProgressNoteTemplates />
+          </AdminRoute>
+        }
+        />
+
         {/* For the Timesheets  (Admin)*/}
         {/* Get all Timsheets */}
         <Route path='/time-sheets' element={
@@ -331,68 +361,190 @@ function AppRoutes() {
         }
         />
 
+        <Route path='/admin/care-record-logs' element={
+          <AdminRoute>
+            <CareRecordAuditLogs />
+          </AdminRoute>
+        }
+        />
 
-        {/*  FOr the worker timehseet page */}
-        <Route path='/worker/timesheets' element={
-          <PrivateRoute>
-            <WorkerTimesheet />
-          </PrivateRoute>
+        <Route path='/admin/care-record-compliance' element={
+          <AdminRoute>
+            <CareRecordCompliance />
+          </AdminRoute>
+        }
+        />
+
+        <Route path='/admin/care-record-policy' element={
+          <AdminRoute>
+            <CareRecordPolicySettings />
+          </AdminRoute>
+        }
+        />
+
+        <Route path='/admin/settings/general' element={
+          <AdminRoute>
+            <AdminGeneralSettings />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/settings/security' element={
+          <AdminRoute>
+            <AdminSecuritySettings />
+          </AdminRoute>
         }
         />
 
 
-        {/*  Worker Dashboard */}
+        {/* Worker timesheets + progress notes (author) */}
+        <Route path='/worker/timesheets' element={
+          <WorkerRoute>
+            <WorkerTimesheet />
+          </WorkerRoute>
+        }
+        />
+        <Route path='/worker/messages' element={
+          <WorkerRoute>
+            <WorkerMessages />
+          </WorkerRoute>
+        }
+        />
+
+        {/* Client workforce: matching browse + sessions */}
+        <Route path='/client/workforce/requests' element={
+          <ClientRoute>
+            <ClientWorkforceRequests />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/workforce/sessions' element={
+          <ClientRoute>
+            <ClientSessions />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/workforce/messages' element={
+          <ClientRoute>
+            <ClientMessages />
+          </ClientRoute>
+        }
+        />
+
+        <Route path='/client/documents' element={
+          <ClientRoute>
+            <ClientDocuments />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/documents/pending' element={
+          <ClientRoute>
+            <ClientDocuments />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/documents/expiring' element={
+          <ClientRoute>
+            <ClientDocuments />
+          </ClientRoute>
+        }
+        />
+
+        <Route path='/client/analytics/engagement' element={
+          <ClientRoute>
+            <ClientEngagement />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/analytics/activity' element={
+          <ClientRoute>
+            <ClientActivity />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/analytics/audit-log' element={
+          <ClientRoute>
+            <ClientAuditLog />
+          </ClientRoute>
+        }
+        />
+
+        <Route path='/client/team/members' element={
+          <ClientRoute>
+            <ClientTeamMembers />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/team/invitations' element={
+          <ClientRoute>
+            <ClientTeamInvitations />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/team/permissions' element={
+          <ClientRoute>
+            <ClientTeamPermissions />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/team/accept-invite' element={
+          <ClientRoute>
+            <AcceptTeamInvite />
+          </ClientRoute>
+        }
+        />
+
+        {/* Worker Dashboard — WorkerRoute so clients/admins cannot open worker shell pages */}
         <Route path='/my-profile' element={
-          <PrivateRoute>
+          <WorkerRoute>
             <MyProfile />
-          </PrivateRoute>
+          </WorkerRoute>
         }
         />
 
         <Route path='/available-jobs' element={
-          <PrivateRoute>
+          <WorkerRoute>
             <AvailableJobs />
-          </PrivateRoute>
+          </WorkerRoute>
         }
         />
         {/* Worker availability — view + edit (same AvailabilityForm as onboarding) */}
         <Route path='/my-schedule' element={
-          <PrivateRoute>
+          <WorkerRoute>
             <MySchedule />
-          </PrivateRoute>
+          </WorkerRoute>
         } />
         <Route path='/my-schedule/edit' element={
-          <PrivateRoute>
+          <WorkerRoute>
             <EditAvailability />
-          </PrivateRoute>
+          </WorkerRoute>
         } />
-        {/*  For my Certifications seeing them  */}
-        <Route path='/my-certifications' element = {
-          <PrivateRoute>
+        {/* For my Certifications seeing them */}
+        <Route path='/my-certifications' element={
+          <WorkerRoute>
             <MyCertifications/>
-          </PrivateRoute>
+          </WorkerRoute>
         }
         />
-        {/*  FOr the work history */}
-        <Route path='/work-history' element = {
-          <PrivateRoute>
+        {/* For the work history */}
+        <Route path='/work-history' element={
+          <WorkerRoute>
             <WorkHistory/>
-          </PrivateRoute>
+          </WorkerRoute>
         }
         />
-        {/*  FOr the Overview */}
-        <Route path='/overview' element = {
-          <PrivateRoute>
+        {/* For the Overview */}
+        <Route path='/overview' element={
+          <WorkerRoute>
             <Overview/>
-          </PrivateRoute>
+          </WorkerRoute>
         }
         />
 
-        {/*  FOr the Notifications */}
-        <Route path='/notifications' element = {
-          <PrivateRoute>
+        {/* Worker notifications inbox */}
+        <Route path='/notifications' element={
+          <WorkerRoute>
             <WorkerNotification/>
-          </PrivateRoute>
+          </WorkerRoute>
         }
         />
 
@@ -460,6 +612,37 @@ function AppRoutes() {
         <Route path="/client/billing/invoices" element={
           <ClientRoute>
             <Invoices />
+          </ClientRoute>
+        }
+        />
+
+        <Route path="/client/settings/general" element={
+          <ClientRoute>
+            <GeneralSettings />
+          </ClientRoute>
+        }
+        />
+        <Route path="/client/settings/locale" element={
+          <ClientRoute>
+            <LocaleSettings />
+          </ClientRoute>
+        }
+        />
+        <Route path="/client/settings/notifications" element={
+          <ClientRoute>
+            <NotificationSettings />
+          </ClientRoute>
+        }
+        />
+        <Route path="/client/settings/consents" element={
+          <ClientRoute>
+            <ConsentsSettings />
+          </ClientRoute>
+        }
+        />
+        <Route path="/client/settings/security" element={
+          <ClientRoute>
+            <SecuritySettings />
           </ClientRoute>
         }
         />

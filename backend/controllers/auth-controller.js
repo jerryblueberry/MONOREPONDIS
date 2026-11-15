@@ -937,6 +937,35 @@ exports.updatePassword = async (req, res, next) => {
     });
     
     await user.save({ validateBeforeSave: false });
+
+    try {
+      const AuditLog = require('../models/AuditLog/audit-log-model');
+      const { logger } = require('../config/logger');
+      await AuditLog.create({
+        entityType: 'User',
+        entityId: user._id,
+        subjectUserId: user._id,
+        action: 'updated',
+        description: 'Password changed from account settings',
+        changes: {
+          source: 'security',
+          section: 'password',
+          logoutOtherDevices: Boolean(req.body.logoutOtherDevices),
+          timestamp: new Date(),
+        },
+        createdBy: user._id,
+      });
+      logger.info('Password updated via account settings', {
+        userId: String(user._id),
+        logoutOtherDevices: Boolean(req.body.logoutOtherDevices),
+      });
+    } catch (auditError) {
+      const { logger } = require('../config/logger');
+      logger.warn('Password change audit write failed', {
+        userId: String(user._id),
+        error: auditError.message,
+      });
+    }
     
     // Set cookies
     TokenService.setCookies(res, accessToken, `${refreshTokenData.tokenId}.${refreshTokenData.rawToken}`);

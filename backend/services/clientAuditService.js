@@ -34,6 +34,7 @@ exports.logProfileCreation = async (profileId, userId, metadata = {}) => {
     const auditEntry = await AuditLog.create({
       entityType: 'ClientProfile',
       entityId: profileId,
+      subjectUserId: userId,
       action: 'created',
       description: `Client profile created - Type: ${metadata.accountType || 'unknown'}`,
       changes: {
@@ -77,6 +78,7 @@ exports.logProfileUpdate = async (profileId, userId, changes = {}, description =
     const auditEntry = await AuditLog.create({
       entityType: 'ClientProfile',
       entityId: profileId,
+      subjectUserId: userId,
       action: 'updated',
       description: description || 'Profile information updated',
       changes: {
@@ -89,7 +91,9 @@ exports.logProfileUpdate = async (profileId, userId, changes = {}, description =
     logger.info('Client profile audit: Profile updated', {
       profileId,
       userId,
+      subjectUserId: userId,
       changedFields: Object.keys(changes.after || changes),
+      section: changes.section || changes.source || null,
       auditId: auditEntry._id,
     });
 
@@ -121,6 +125,7 @@ exports.logStatusChange = async (profileId, userId, fromStatus, toStatus, reason
     const auditEntry = await AuditLog.create({
       entityType: 'ClientProfile',
       entityId: profileId,
+      subjectUserId: userId,
       action: 'status_changed',
       description: `Status changed from ${fromStatus} → ${toStatus}${reason ? ` (${reason})` : ''}`,
       changes: {

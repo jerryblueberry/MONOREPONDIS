@@ -839,7 +839,15 @@ const useOnboardingStore = create(
           certifications: profile?.certifications || [],
           otherCertifications: profile?.otherCertifications || [], // Hydrate otherCertifications
           residencyStatus: profile?.residencyStatus || '',
-          healthInformation: profile?.healthInformation || get().healthInformation,
+          healthInformation: profile?.healthInformation
+            ? {
+                ...profile.healthInformation,
+                clearanceNotes:
+                  profile.healthInformation.clearanceNotes ||
+                  profile.healthInformation.healthClearanceNotes ||
+                  null,
+              }
+            : get().healthInformation,
           workHistory: {
             jobs: profile?.workHistory || [],
             references: profile?.references || [],
@@ -1017,7 +1025,9 @@ const useOnboardingStore = create(
             otherVaccinations: healthInfo.otherVaccinations || [],
             hasHealthClearance: healthInfo.hasHealthClearance ?? false,
             healthClearanceDate: healthInfo.healthClearanceDate || null,
-            clearanceNotes: healthInfo.clearanceNotes || null,
+            // BE field is healthClearanceNotes; FE form uses clearanceNotes
+            healthClearanceNotes:
+              healthInfo.clearanceNotes || healthInfo.healthClearanceNotes || null,
             canLiftPatients: healthInfo.canLiftPatients ?? true,
 
             requiresSpecialAccommodation:
@@ -1414,7 +1424,8 @@ export const useHealthInfoMutation = () => {
             healthClearanceDate: healthData.hasHealthClearance
               ? healthData.healthClearanceDate
               : null,
-            clearanceNotes: healthData.clearanceNotes || null,
+            healthClearanceNotes:
+              healthData.clearanceNotes || healthData.healthClearanceNotes || null,
             canLiftPatients:
               healthData.canLiftPatients !== undefined
                 ? healthData.canLiftPatients

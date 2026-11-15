@@ -27,7 +27,8 @@ const authMiddleware = require('../middlewares/authMiddleware');
 const { 
   rateLimitProfileUpdates, 
   requireActiveProfile,
-  requireEditableProfile 
+  requireEditableProfile,
+  requireOrgPermission,
 } = require('../middlewares/clientProfileValidation');
 const { validateClientProfileStep } = require('../middlewares/zodValidate');
 
@@ -103,12 +104,12 @@ router.patch('/profile/communication', authMiddleware.protect, requireActiveProf
 // DOCUMENTS MANAGEMENT ROUTES (CRUD Operations)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-router.get('/documents', authMiddleware.protect, requireActiveProfile, documents.listDocuments);
-router.post('/documents', authMiddleware.protect, requireActiveProfile, requireEditableProfile, rateLimitProfileUpdates, documents.uploadDocument);
-router.get('/documents/status/:status', authMiddleware.protect, requireActiveProfile, documents.getDocumentsByStatus);
-router.get('/documents/:id', authMiddleware.protect, requireActiveProfile, documents.getDocument);
-router.patch('/documents/:id', authMiddleware.protect, requireActiveProfile, requireEditableProfile, rateLimitProfileUpdates, documents.updateDocument);
-router.delete('/documents/:id', authMiddleware.protect, requireActiveProfile, requireEditableProfile, rateLimitProfileUpdates, documents.deleteDocument);
+router.get('/documents', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canViewDocuments'), documents.listDocuments);
+router.post('/documents', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canEditProfile'), rateLimitProfileUpdates, documents.uploadDocument);
+router.get('/documents/status/:status', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canViewDocuments'), documents.getDocumentsByStatus);
+router.get('/documents/:id', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canViewDocuments'), documents.getDocument);
+router.patch('/documents/:id', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canEditProfile'), rateLimitProfileUpdates, documents.updateDocument);
+router.delete('/documents/:id', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canEditProfile'), rateLimitProfileUpdates, documents.deleteDocument);
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // BILLING & PAYMENTS ROUTES
@@ -125,11 +126,17 @@ router.get('/billing/invoices/:id/download', authMiddleware.protect, requireActi
 // TEAM MANAGEMENT ROUTES (Organizations Only)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-router.get('/team/members', authMiddleware.protect, requireActiveProfile, team.listMembers);
-router.post('/team/members', authMiddleware.protect, requireActiveProfile, requireEditableProfile, rateLimitProfileUpdates, team.addMember);
-router.patch('/team/members/:id', authMiddleware.protect, requireActiveProfile, requireEditableProfile, rateLimitProfileUpdates, team.updateMember);
-router.delete('/team/members/:id', authMiddleware.protect, requireActiveProfile, requireEditableProfile, rateLimitProfileUpdates, team.removeMember);
-router.get('/team/permissions', authMiddleware.protect, requireActiveProfile, team.getPermissions);
+router.get('/team/members', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canViewDocuments'), team.listMembers);
+router.post('/team/members', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canManageTeam'), rateLimitProfileUpdates, team.addMember);
+router.patch('/team/members/:id', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canManageTeam'), rateLimitProfileUpdates, team.updateMember);
+router.delete('/team/members/:id', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canManageTeam'), rateLimitProfileUpdates, team.removeMember);
+router.get('/team/permissions', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canViewDocuments'), team.getPermissions);
+router.get('/team/my-memberships', authMiddleware.protect, team.listMyMemberships);
+router.get('/team/invitations', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canManageTeam'), team.listInvitations);
+router.post('/team/invitations', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canManageTeam'), rateLimitProfileUpdates, team.createInvitation);
+router.post('/team/invitations/accept-token', authMiddleware.protect, team.acceptEmailInviteToken);
+router.post('/team/invitations/:id/accept', authMiddleware.protect, team.acceptInvitation);
+router.delete('/team/invitations/:id', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canManageTeam'), rateLimitProfileUpdates, team.cancelInvitation);
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // ANALYTICS & INSIGHTS ROUTES (Read-Only)
@@ -143,6 +150,9 @@ router.get('/analytics/audit-log', authMiddleware.protect, requireActiveProfile,
 // SETTINGS ROUTES (PATCH Support)
 // ═══════════════════════════════════════════════════════════════════════════════
 
+// General summary — works before ClientProfile exists (account-only)
+router.get('/settings/general', authMiddleware.protect, settings.getGeneral);
+
 // Consents
 router.get('/settings/consents', authMiddleware.protect, requireActiveProfile, settings.getConsents);
 router.patch('/settings/consents', authMiddleware.protect, requireActiveProfile, rateLimitProfileUpdates, settings.updateConsents);
@@ -150,6 +160,10 @@ router.patch('/settings/consents', authMiddleware.protect, requireActiveProfile,
 // Locale Settings
 router.get('/settings/locale', authMiddleware.protect, requireActiveProfile, settings.getLocale);
 router.patch('/settings/locale', authMiddleware.protect, requireActiveProfile, rateLimitProfileUpdates, settings.updateLocale);
+
+// Notification preferences
+router.get('/settings/notifications', authMiddleware.protect, requireActiveProfile, settings.getNotifications);
+router.patch('/settings/notifications', authMiddleware.protect, requireActiveProfile, rateLimitProfileUpdates, settings.updateNotifications);
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // LEGACY ROUTES (Backward Compatibility)

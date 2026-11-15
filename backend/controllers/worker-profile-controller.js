@@ -692,11 +692,25 @@ exports.saveProfileStep = asyncHandler(async(req, res) => {
       }
     }
     
+    const rate = Number(expectedHourlyRate);
+    if (!Number.isFinite(rate) || rate < 20 || rate > 100) {
+      return res.status(400).json({
+        success: false,
+        message: 'Expected hourly rate must be between $20 and $100',
+      });
+    }
+    if (!Array.isArray(languages) || languages.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'At least one language is required',
+      });
+    }
+
     // No need for transformation if frontend sends correct structure
     const updatedProfile = await saveOnboardingProgress(req.user._id, 1, {
       biography,
       skillTags,
-      expectedHourlyRate,
+      expectedHourlyRate: rate,
       languages, // Directly use the array
       CV: transformedCV
     });
@@ -706,6 +720,7 @@ exports.saveProfileStep = asyncHandler(async(req, res) => {
       success: true,
       data: {
         profileCompletion: updatedProfile.profileCompleteness,
+        matchabilityScore: updatedProfile.matchIndex?.matchabilityScore ?? 0,
         step: 1,
         nextStep: 2,
         CV: updatedProfile.CV
@@ -1229,13 +1244,16 @@ exports.updateWorkHistorySection = asyncHandler(async(req, res) => {
       ...profile,
       ...$set,
     };
-    const { percentage, completedSections } = WorkerProfile.calculateProfileCompleteness(nextProfile);
+    const { percentage, completedSections } = await WorkerProfile.calculateProfileCompletenessAsync(nextProfile);
     $set['profileCompleteness.percentage'] = percentage;
     $set['profileCompleteness.completedSections'] = completedSections;
 
     if (section === 'workHistory') {
       $set.searchText = WorkerProfile.generateSearchText(nextProfile);
     }
+
+    const { buildMatchIndex } = require('../services/worker-profile/matchIndexService');
+    $set.matchIndex = await buildMatchIndex(nextProfile);
 
     await WorkerProfile.updateOne({ _id: profile._id }, { $set });
 
@@ -1312,12 +1330,19 @@ exports.updateWorkHistorySection = asyncHandler(async(req, res) => {
 exports.saveAvailabilityStep = asyncHandler(async(req, res) => {
   try {
     const { availability } = req.body;
+    const { hasOverlappingSlots } = require('../services/worker-profile/matchIndexService');
 
     // Validate input
     if (!availability || !Array.isArray(availability.customTimeSlots) || availability.customTimeSlots.length === 0) {
       return res.status(400).json({
         success: false,
         message: 'At least one custom time slot is required',
+      });
+    }
+    if (hasOverlappingSlots(availability.customTimeSlots)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Availability time slots cannot overlap on the same day',
       });
     }
     if (typeof availability.kmWillingToTravel !== 'number' || availability.kmWillingToTravel < 1 || availability.kmWillingToTravel > 100) {
@@ -1339,22 +1364,40 @@ exports.saveAvailabilityStep = asyncHandler(async(req, res) => {
 
     let holidaySelectionsArr = [];
     if (availability.holidaySelections && typeof availability.holidaySelections === 'object') {
-      holidaySelectionsArr = Object.entries(availability.holidaySelections)
-        .filter(([holidayId]) => isValidObjectId(holidayId))
-        .map(([holidayId, value]) => ({
-          holidayId,
-          selected: !!value.selected,
-          note: value.note || '',
-        }));
+      if (Array.isArray(availability.holidaySelections)) {
+        holidaySelectionsArr = availability.holidaySelections
+          .filter((h) => h && isValidObjectId(String(h.holidayId)))
+          .map((h) => ({
+            holidayId: h.holidayId,
+            selected: !!h.selected,
+            note: h.note || '',
+          }));
+      } else {
+        holidaySelectionsArr = Object.entries(availability.holidaySelections)
+          .filter(([holidayId]) => isValidObjectId(holidayId))
+          .map(([holidayId, value]) => ({
+            holidayId,
+            selected: !!value.selected,
+            note: value.note || '',
+          }));
+      }
+    }
+
+    const availabilityPayload = {
+      customTimeSlots: availability.customTimeSlots,
+      kmWillingToTravel: availability.kmWillingToTravel,
+      suburb: availability.suburb.trim(),
+      holidaySelections: holidaySelectionsArr,
+    };
+    if (availability.location?.coordinates?.length === 2) {
+      availabilityPayload.location = {
+        type: 'Point',
+        coordinates: availability.location.coordinates,
+      };
     }
 
     const updatedProfile = await saveOnboardingProgress(req.user._id, 3, {
-      availability: {
-        customTimeSlots: availability.customTimeSlots,
-        kmWillingToTravel: availability.kmWillingToTravel,
-        suburb: availability.suburb.trim(),
-        holidaySelections: holidaySelectionsArr,
-      },
+      availability: availabilityPayload,
     });
 
     return res.json({
@@ -1563,28 +1606,30 @@ exports.saveCertificationStep = asyncHandler(async(req, res) => {
       documents: c.documents || [],
       verificationStatus: 'Pending'
     })));
-    const updatedProfile = await WorkerProfile.findByIdAndUpdate(workerProfile._id, {
-      $set: {
-        residencyStatus: workerProfile.residencyStatus,
-        certifications: workerProfile.certifications
-      }
-    }, { new: true, runValidators: false });
+
     if (req.query.onboarding === 'true') {
       const updatedProfile = await saveOnboardingProgress(
         req.user._id,
         4,
-        { certifications: workerProfile.certifications }
+        {
+          certifications: workerProfile.certifications,
+          residencyStatus: residencyStatus,
+        }
       );
       return res.json({
         success: true,
         data: {
           profileCompletion: updatedProfile.profileCompleteness,
+          matchabilityScore: updatedProfile.matchIndex?.matchabilityScore ?? 0,
           step: 4,
           nextStep: 5
         }
       });
     }
-    return res.json({ success: true, data: updatedProfile });
+
+    // Document.save runs mandatory-cert pre-save + match index rebuild
+    await workerProfile.save();
+    return res.json({ success: true, data: workerProfile });
   } catch (error) {
     console.error('Error saving certifications:', error);
     return res.status(400).json({ 
@@ -2025,7 +2070,8 @@ exports.deleteOtherCertificationById = asyncHandler(async (req, res) => {
 
 exports.postHealthInfo = asyncHandler(async(req, res) => {
   try {
-    const healthData = req.body.healthInformation || req.body;
+    const { normalizeHealthInformation } = require('../services/worker-profile/matchIndexService');
+    const healthData = normalizeHealthInformation(req.body.healthInformation || req.body);
     
     // Validate required fields
     const requiredFields = [
@@ -2122,16 +2168,23 @@ exports.completeOnboarding = asyncHandler(async(req, res) => {
         message: 'Worker profile not found' 
       });
     }
-    
-    // Check if profile is complete
-    if (profile.profileCompleteness.percentage < 100) {
+
+    // Re-validate all sections server-side (do not trust FE / stale percentage)
+    const fresh = await WorkerProfile.calculateProfileCompletenessAsync(profile);
+    profile.profileCompleteness.percentage = fresh.percentage;
+    profile.profileCompleteness.completedSections = fresh.completedSections;
+
+    if (fresh.percentage < 100) {
+      const missing = Object.entries(fresh.completedSections)
+        .filter(([, done]) => !done)
+        .map(([key]) => key);
       return res.status(400).json({
         success: false,
-        message: 'Profile is not complete yet. Please finish all required sections.'
+        message: 'Profile is not complete yet. Please finish all required sections.',
+        data: { missingSections: missing, profileCompletion: fresh },
       });
     }
     
-    // Mark profile as complete (you can add additional fields as needed)
     profile.onboardingComplete = true;
     await profile.save();
 
@@ -2143,13 +2196,15 @@ exports.completeOnboarding = asyncHandler(async(req, res) => {
       userId,
       profileId: profile._id,
       completeness: profile.profileCompleteness?.percentage ?? 100,
+      matchabilityScore: profile.matchIndex?.matchabilityScore,
     }).catch(() => {});
     
     return res.json({
       success: true,
       message: 'Onboarding completed successfully',
       data: {
-        profileCompletion: profile.profileCompleteness
+        profileCompletion: profile.profileCompleteness,
+        matchabilityScore: profile.matchIndex?.matchabilityScore ?? 0,
       }
     });
   } catch (error) {
@@ -2218,7 +2273,7 @@ function determineNextStep(profile) {
 
 const applyFreshCompleteness = async (profile) => {
   if (!profile) return profile;
-  const fresh = WorkerProfile.calculateProfileCompleteness(profile);
+  const fresh = await WorkerProfile.calculateProfileCompletenessAsync(profile);
   const stored = profile.profileCompleteness || {};
   const changed = stored.percentage !== fresh.percentage
     || JSON.stringify(stored.completedSections || {}) !== JSON.stringify(fresh.completedSections);

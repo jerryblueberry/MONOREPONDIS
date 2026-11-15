@@ -65,8 +65,41 @@ exports.requireActiveProfile = async (req, res, next) => {
       });
     }
 
+    // Optional org context: members can act on an org profile they belong to.
+    // Header: X-Org-Profile-Id  |  Query: orgProfileId
+    const actingOrgId = req.headers['x-org-profile-id'] || req.query.orgProfileId;
+    if (actingOrgId) {
+      const orgProfile = await ClientProfile.findById(actingOrgId).select('+isDeleted +deletedAt');
+      if (!orgProfile || orgProfile.isDeleted) {
+        return res.status(404).json({
+          status: 'error',
+          message: 'Organisation profile not found',
+          code: 'ORG_PROFILE_NOT_FOUND',
+        });
+      }
+      const isOwner = String(orgProfile.user) === String(userId);
+      const membership = (orgProfile.organizationMembers || []).find(
+        (m) => String(m.user) === String(userId) && m.status === 'active',
+      );
+      if (!isOwner && !membership) {
+        return res.status(403).json({
+          status: 'error',
+          message: 'You are not an active member of this organisation',
+          code: 'ORG_ACCESS_DENIED',
+        });
+      }
+      req.clientProfile = orgProfile;
+      req.actingAsOrg = true;
+      req.orgMember = membership || null;
+      req.isOrgOwner = isOwner;
+      return next();
+    }
+
     // Attach profile to request for downstream use
     req.clientProfile = profile;
+    req.actingAsOrg = false;
+    req.isOrgOwner = true;
+    req.orgMember = null;
     next();
   } catch (error) {
     onboardingLogger.error('requireActiveProfile - Error', {
@@ -76,6 +109,57 @@ exports.requireActiveProfile = async (req, res, next) => {
       method: req.method,
       stack: error.stack,
     });
+    next(error);
+  }
+};
+
+/**
+ * Require an org capability on the acting profile (owner always passes).
+ * Usage: requireOrgPermission('canViewDocuments')
+ * Permission keys: canEditProfile | canPostJobs | canManageWorkers | canViewDocuments | canManageTeam
+ */
+exports.requireOrgPermission = (permissionKey) => async (req, res, next) => {
+  try {
+    if (!req.clientProfile) {
+      await new Promise((resolve, reject) => {
+        exports.requireActiveProfile(req, res, (err) => (err ? reject(err) : resolve()));
+      }).catch((err) => next(err));
+      if (!req.clientProfile) return;
+    }
+
+    const userId = String(req.user._id);
+    const profile = req.clientProfile;
+
+    if (String(profile.user) === userId || req.isOrgOwner) {
+      return next();
+    }
+
+    const member =
+      req.orgMember
+      || (profile.organizationMembers || []).find(
+        (m) => String(m.user) === userId && m.status === 'active',
+      );
+
+    if (!member) {
+      return res.status(403).json({
+        status: 'error',
+        message: 'Organisation membership required',
+        code: 'ORG_MEMBERSHIP_REQUIRED',
+      });
+    }
+
+    if (permissionKey && member.permissions?.[permissionKey] !== true) {
+      return res.status(403).json({
+        status: 'error',
+        message: `Missing permission: ${permissionKey}`,
+        code: 'ORG_PERMISSION_DENIED',
+        permission: permissionKey,
+      });
+    }
+
+    req.orgMember = member;
+    next();
+  } catch (error) {
     next(error);
   }
 };

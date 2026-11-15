@@ -12,6 +12,7 @@ import {
   StatusValue
 } from '../../../components/admin/RecordCard';
 import { Badge } from '../../../components/ui/badge';
+import { getClientDisplayName } from '../../../utils/clientDisplayName';
 
 const STATUS_OPTIONS = [
   { value: 'draft', label: 'Draft' },
@@ -37,11 +38,13 @@ const ClientDetailView = ({
   onDelete,
   onRefresh,
   onStatusChange,
+  onVerifyDocument,
+  verifyingDocumentId,
   isFetching,
   statusUpdateLoading
 }) => {
   const navigate = useNavigate();
-  const name = client?.organizationName || 'Client';
+  const name = getClientDisplayName(client);
   const preferences = client?.preferences || {};
   const cultural = preferences.culturalPreferences || {};
   const completeness = client?.profileCompleteness?.percentage || 0;
@@ -117,11 +120,16 @@ const ClientDetailView = ({
 
         <RecordCard title="Basic information">
           <RecordRows rows={[
-            ['Organisation', client?.organizationName || '—'],
+            client?.accountType === 'organization'
+              ? ['Organisation', client?.organizationName || '—']
+              : ['Client name', name],
             ['NDIS number', client?.ndisNumber || '—'],
-            ['ABN', client?.abn || '—'],
+            client?.accountType === 'organization' ? ['ABN', client?.abn || '—'] : null,
             ['Account type', client?.accountType === 'organization' ? 'Organisation' : 'Individual'],
             client?.user ? ['Email', client.user.email || '—'] : null,
+            client?.accountType === 'organization' && client?.user
+              ? ['Contact name', [client.user.firstName, client.user.lastName].filter(Boolean).join(' ') || '—']
+              : null,
             client?.user ? ['Role', client.user.role || '—'] : null
           ]} />
         </RecordCard>
@@ -160,7 +168,14 @@ const ClientDetailView = ({
             ['Dietary restrictions', listOf(cultural.dietaryRequirements?.restrictions)],
             ['Allergies', cultural.dietaryRequirements?.allergyDetails || '—'],
             ['Dietary notes', cultural.dietaryRequirements?.notes || '—'],
-            ['Faith', cultural.religiousConsiderations?.faith || '—'],
+            ['Faith', listOf(
+              Array.isArray(cultural.religiousConsiderations?.faith)
+                ? cultural.religiousConsiderations.faith
+                : String(cultural.religiousConsiderations?.faith || '')
+                    .split(',')
+                    .map((item) => item.trim())
+                    .filter(Boolean),
+            )],
             ['Gender sensitivity', cultural.religiousConsiderations?.genderSensitivity ? 'Required' : '—'],
             ['Observances', listOf(cultural.religiousConsiderations?.observances)],
             ['Habits', listOf(cultural.lifestyleNotes?.habits)],
@@ -172,27 +187,106 @@ const ClientDetailView = ({
           ]} />
         </RecordCard>
 
+        <RecordCard title="Consents & privacy">
+          <RecordRows rows={[
+            ['Data sharing with workers', client?.consents?.dataSharing ? 'Allowed' : 'Not allowed'],
+            ['Marketing emails', client?.consents?.marketingEmails ? 'On' : 'Off'],
+            ['Analytics tracking', client?.consents?.analyticsTracking === false ? 'Off' : 'On'],
+            ['Consent version', client?.consents?.consentVersion || '—'],
+            ['Consents updated', formatWhen(client?.consents?.lastUpdated, true)],
+          ]} />
+          <p className="mt-3 text-body-sm text-fg-secondary">
+            Care-record binding and matching should respect data sharing. Verify only when this matches your compliance check.
+          </p>
+        </RecordCard>
+
+        <RecordCard title="Client settings">
+          <RecordRows rows={[
+            ['Locale', client?.localeSettings?.locale || 'en-AU'],
+            ['Timezone', client?.localeSettings?.timezone || 'Australia/Sydney'],
+            ['Currency', client?.localeSettings?.currency || 'AUD'],
+            ['Date format', client?.localeSettings?.dateFormat || 'DD/MM/YYYY'],
+            ['In-app alerts', client?.notificationPreferences?.inApp?.enabled === false ? 'Off' : 'On'],
+            ['Email session reminders', client?.notificationPreferences?.email?.sessionReminders === false ? 'Off' : 'On'],
+            ['Preferred contact', client?.contactPreferences?.preferredMethod || '—'],
+            ['Preferred language', client?.contactPreferences?.preferredLanguage || '—'],
+          ]} />
+          {client?.user?._id || client?.user?.id ? (
+            <button
+              type="button"
+              className={`${actionClass} mt-4`}
+              onClick={() => navigate(`/admin/users/${client.user._id || client.user.id}`)}
+            >
+              Open account activity
+            </button>
+          ) : null}
+        </RecordCard>
+
         <RecordCard title="Timeline">
           <RecordRows rows={[
             ['Created', formatWhen(client?.createdAt, true)],
             ['Last updated', formatWhen(client?.updatedAt, true)],
             client?.lastModifiedAt ? ['Last modified', formatWhen(client.lastModifiedAt, true)] : null,
-            ['Progress step', `${client?.progressStep || 0} / 2`],
+            ['Onboarding', client?.profileCompleteness?.completedSteps?.basicInformation ? 'Basic info complete' : 'Incomplete'],
             ['Support categories', String(preferences.supportCategories?.length || 0)],
             ['Service regions', String(preferences.serviceRegions?.length || 0)],
             ['Availability days', String(preferences.availability?.length || 0)]
           ]} />
         </RecordCard>
 
-        {(client?.verifiedAt || client?.verifiedBy || client?.lastModifiedBy) && (
+        {(client?.verifiedAt || client?.verifiedBy || client?.lastModifiedBy || client?.rejectionReason) && (
           <RecordCard title="Verification details">
             <RecordRows rows={[
               client?.verifiedAt ? ['Verified', formatWhen(client.verifiedAt, true)] : null,
               client?.verifiedBy ? ['Verified by', String(client.verifiedBy)] : null,
+              client?.rejectedAt ? ['Rejected', formatWhen(client.rejectedAt, true)] : null,
+              client?.rejectionReason ? ['Rejection reason', client.rejectionReason] : null,
               client?.lastModifiedBy ? ['Last modified by', String(client.lastModifiedBy)] : null
             ]} />
           </RecordCard>
         )}
+
+        <RecordCard title="Documents">
+          {(client?.documents || []).length === 0 ? (
+            <p className="text-body-sm text-fg-secondary">No documents uploaded.</p>
+          ) : (
+            <ul className="divide-y divide-border-default">
+              {(client.documents || []).map((doc) => (
+                <li key={doc._id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="text-body-md text-fg-primary">{doc.title || doc.fileName || 'Document'}</p>
+                    <p className="text-body-sm text-fg-secondary">
+                      {labelOf(doc.type)} · {doc.verified ? 'Verified' : 'Pending'}
+                      {doc.expiresAt ? ` · expires ${formatWhen(doc.expiresAt)}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {doc.url ? (
+                      <a
+                        href={doc.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={actionClass}
+                      >
+                        Open
+                      </a>
+                    ) : null}
+                    {typeof onVerifyDocument === 'function' ? (
+                      <button
+                        type="button"
+                        className={actionClass}
+                        disabled={busy || verifyingDocumentId === doc._id}
+                        onClick={() => onVerifyDocument(doc, !doc.verified)}
+                      >
+                        {doc.verified ? 'Unverify' : 'Verify'}
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </RecordCard>
       </section>
     </>
   );

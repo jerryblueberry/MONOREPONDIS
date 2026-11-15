@@ -7,10 +7,12 @@ import useOnboardingStore, {
 import { shallow } from 'zustand/shallow';
 import { ArrowRight, X } from 'lucide-react';
 import { Button } from '../ui/button/button';
+import { StatusBanner } from '../ClientComponents/ClientSettings/SettingsPrimitives';
 import { stableSerialize } from '../../utils/onboardingDirty';
 import { DATE_ORDER_MESSAGE, jobDateIssue } from '../WorkerJobExperience/OnboardingJobExperience/jobDate';
 import OnboardingJobExperience from '../WorkerJobExperience/OnboardingJobExperience/OnboardingJobExperience';
 import { reflowJobDescriptionHtml } from '../../lib/documentOcr/mapCvOcrToProfile';
+import { plainTextLength } from '../ui/rich-text/RichTextField';
 
 import { ToastContainer, Slide } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -113,7 +115,8 @@ const WorkerProfileForm = React.memo(() => {
   const removeJob = useOnboardingStore((state) => state.removeJob);
 
   const [jobs, setJobs] = useState([]);
-  const [expandedJob, setExpandedJob] = useState(0);
+  // Collapse by default so CV-filled roles can be reviewed as a list first.
+  const [expandedJob, setExpandedJob] = useState(null);
   const [jobErrors, setJobErrors] = useState({});
   const jobsReadyRef = useRef(false);
   const jobsBaselineRef = useRef(null);
@@ -385,7 +388,11 @@ const WorkerProfileForm = React.memo(() => {
   const handleAddJob = useCallback(() => {
     const job = emptyJob();
     addJob(job);
-    setJobs((prev) => [...prev, job]);
+    setJobs((prev) => {
+      const next = [...prev, job];
+      setExpandedJob(next.length - 1);
+      return next;
+    });
   }, [addJob]);
 
   const handleRemoveJob = useCallback((index) => {
@@ -394,7 +401,7 @@ const WorkerProfileForm = React.memo(() => {
       const next = prev.filter((_, itemIndex) => itemIndex !== index);
       return next.length ? next : [emptyJob()];
     });
-    setExpandedJob(0);
+    setExpandedJob(null);
   }, [removeJob]);
 
   const formatDateForInput = (dateValue) => {
@@ -525,6 +532,16 @@ const WorkerProfileForm = React.memo(() => {
     return errors;
   }, [hourlyRateValidation, skillsValidation, languageValidation, cvValidation, formErrors.biography]);
 
+  const hasCvReviewData = useMemo(() => {
+    if (!profile?.CV) return false;
+    const hasSkills = Array.isArray(profile.skillTags) && profile.skillTags.length > 0;
+    const hasSummary = plainTextLength(profile.biography || '') > 0;
+    const hasJobs = jobs.some((job) => !isBlankJob(job));
+    return hasSkills || hasSummary || hasJobs;
+  }, [profile?.CV, profile?.skillTags, profile?.biography, jobs]);
+
+  const biographyHasContent = plainTextLength(profile.biography || '') > 0;
+
   useEffect(() => {
     setFormErrors({});
     handleCVValidationChange();
@@ -562,12 +579,27 @@ const WorkerProfileForm = React.memo(() => {
         </p>
       ) : null}
 
-      <div className="flex min-w-0 w-full flex-col [&>section+section]:border-t [&>section+section]:border-border-strong">
-        <section id="cv-section" className="pb-8" aria-labelledby="cv-heading">
+      {hasCvReviewData ? (
+        <StatusBanner variant="info" title="Review details from your CV">
+          We filled skills, summary, and work experience from your resume. Check each section and
+          edit anything that looks off before continuing.
+        </StatusBanner>
+      ) : null}
+
+      <div className="flex min-w-0 w-full flex-col gap-5">
+        <section
+          id="cv-section"
+          className="rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5"
+          aria-labelledby="cv-heading"
+        >
           <OnboardingCV cvError={hasAttemptedSubmit ? formErrors.CV : null} />
         </section>
 
-        <section id="hourly-rate-section" className="py-8" aria-labelledby="hourly-rate-heading">
+        <section
+          id="hourly-rate-section"
+          className="rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5"
+          aria-labelledby="hourly-rate-heading"
+        >
           <ExpectedHourlyRate
             disabled={isPending}
             onValidationChange={handleHourlyRateValidationChange}
@@ -575,7 +607,11 @@ const WorkerProfileForm = React.memo(() => {
           />
         </section>
 
-        <section id="skills-section" className="py-8" aria-labelledby="skills-heading">
+        <section
+          id="skills-section"
+          className="rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5"
+          aria-labelledby="skills-heading"
+        >
           <SkillsSection
             disabled={isPending}
             onValidationChange={handleSkillsValidationChange}
@@ -583,7 +619,11 @@ const WorkerProfileForm = React.memo(() => {
           />
         </section>
 
-        <section id="languages-section" className="py-8" aria-labelledby="languages-heading">
+        <section
+          id="languages-section"
+          className="rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5"
+          aria-labelledby="languages-heading"
+        >
           <LanguageSection
             disabled={isPending}
             onValidationChange={handleLanguageValidationChange}
@@ -591,18 +631,30 @@ const WorkerProfileForm = React.memo(() => {
           />
         </section>
 
-        <section id="biography-section" className="pt-8" aria-labelledby="biography-heading">
+        <section
+          id="biography-section"
+          className="rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5"
+          aria-labelledby="biography-heading"
+        >
           <WorkerBiographySection
             value={profile.biography || ''}
             onChange={handleBiographyChange}
             error={formErrors.biography}
             disabled={isPending}
+            description={
+              biographyHasContent
+                ? 'Review the summary taken from your CV. Shorten or rewrite it so it matches how you want clients to see you.'
+                : undefined
+            }
             maxLength={VALIDATION_RULES.biography.maxLength}
             minLength={VALIDATION_RULES.biography.minLength}
           />
         </section>
 
-        <section className="pt-8" aria-labelledby="work-experience-heading">
+        <section
+          className="rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5"
+          aria-labelledby="work-experience-heading"
+        >
           <OnboardingJobExperience
             jobs={jobs}
             formErrors={jobErrors}

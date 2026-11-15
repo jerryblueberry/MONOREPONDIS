@@ -459,3 +459,51 @@ function NotificationBadge() {
 ```
 
 This notification system is production-ready, scalable, and follows industry best practices for modern React applications! 🎯
+
+---
+
+## Client notification *preferences* (settings)
+
+Distinct from the inbox APIs above. Preferences live on `ClientProfile.notificationPreferences` and are edited at `/client/settings/notifications`.
+
+| API | Purpose |
+|---|---|
+| `GET /api/v1/client/settings/notifications` | Load email / SMS / in-app / quiet-hours prefs |
+| `PATCH /api/v1/client/settings/notifications` | Partial update (deep-merge). Marketing email syncs with `consents.marketingEmails` |
+
+Delivery workers should read these flags before sending session, timesheet, progress-note, matching, document, or billing alerts. Quiet hours pause non-urgent email/SMS; urgent SMS may still send. Changes write `changeHistory` and an `AuditLog` (`ClientProfile`, `subjectUserId`) so admins see them on the user Activity feed.
+
+---
+
+## Care-record in-app notifications (timesheets + progress notes)
+
+Types: `timesheet-update`, `progress-note-update`. Related resources: `timesheet`, `progressNote`. Emitted (soft-fail) from timesheet submit/ack/approve/reject and progress-note submit/review/addendum/correction-request.
+
+### Deep links (all roles)
+
+Clicking a notification (drawer or `/notifications`) uses `getNotificationDeepLink(notification, role)`:
+
+| Type | Worker | Client | Admin |
+| --- | --- | --- | --- |
+| Timesheet / progress note | `/worker/timesheets?timesheetId=…` | `/client/workforce/sessions?timesheetId=…` | Review queue, timesheets, or care-record logs |
+| Certificate / document | `/my-certifications` | `/client/documents…` | Certification types / cleanup |
+| Application / profile status | `/my-profile` | `/client/profile` | Client or worker directory |
+| Job update | `/available-jobs` | Workforce requests | Workers |
+| Payment | Work history | Invoices | Dashboard |
+| Message / system | Inbox / overview | Messages / dashboard | Dashboard |
+
+Progress-note payloads include `metadata.timesheetId` so worker/client can open the parent session.
+
+| Event | Worker | Client (respects `inApp.enabled` + timesheet/progress toggles) | Admin |
+|---|---|---|---|
+| Timesheet submitted | — | Acknowledge prompt | Review queue |
+| Timesheet acknowledged | Yes | — | Ready to approve |
+| Timesheet approved | Yes | Yes | — |
+| Timesheet rejected | Yes | — | — |
+| Note submitted | — | — | Review queue |
+| Note approved | Yes | Yes | — |
+| Note returned | Yes | — | — |
+| Note addendum | — | If note client-visible | — |
+| Correction requested | Yes | — | Yes |
+
+Bell drawer (all roles via `WorkerNavbar`) and `/notifications` deep-link by role using `notificationDeepLink.js`.

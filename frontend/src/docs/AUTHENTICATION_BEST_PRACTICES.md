@@ -271,3 +271,9 @@ const TOKEN_REFRESH_INTERVAL = 4 * 60 * 1000; // 4 minutes
 4. Implement proper error boundaries
 
 This comprehensive approach ensures a robust, user-friendly application that handles connection issues gracefully while maintaining security and performance standards.
+
+---
+
+## Client account password change (settings)
+
+Signed-in clients change password from `/client/settings/security` via `PATCH /api/v1/auth/update-password` (`currentPassword`, `newPassword`, `confirmPassword`, optional `logoutOtherDevices`). Strength rules match the auth controller (8+ chars, upper, lower, number, special). Successful changes write an `AuditLog` on `User` with `subjectUserId` and `changes.source = 'security'` so the admin Account Activity feed can show them. Forgot-password OTP flow remains on the public `/forgot-password` page.

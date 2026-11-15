@@ -3,6 +3,11 @@ const User = require('../../models/user-model'); // Assuming you have a user mod
 const { deleteOwnedAsset } = require('../../utils/cloudinary');
 const workerAuditService = require('../workerAuditService');
 const { invalidateOverviewCache } = require('../../utils/overviewCache');
+const {
+  normalizeHealthInformation,
+  hasOverlappingSlots,
+} = require('./matchIndexService');
+const { determineSteps } = require('../../middlewares/profileCompletionMiddleware');
 
 /**
  * Save onboarding progress for a specific step
@@ -54,6 +59,21 @@ exports.saveOnboardingProgress = async (userId, step, data) => {
         if (!Array.isArray(data.references) || data.references.length !== 2) {
           throw new Error('Exactly two references are required');
         }
+        const emails = new Set();
+        const phones = new Set();
+        for (const ref of data.references) {
+          if (!ref?.name?.trim() || !ref?.position?.trim() || !ref?.phone?.trim() || !ref?.email?.trim()) {
+            throw new Error('Each reference requires name, position, phone, and email');
+          }
+          const email = String(ref.email).trim().toLowerCase();
+          const phone = String(ref.phone).replace(/\s+/g, '');
+          if (emails.has(email) || phones.has(phone)) {
+            throw new Error('References must have unique email and phone numbers');
+          }
+          emails.add(email);
+          phones.add(phone);
+          if (!ref.status) ref.status = 'pending';
+        }
         workerProfile.references = data.references;
       }
       break;
@@ -61,34 +81,42 @@ exports.saveOnboardingProgress = async (userId, step, data) => {
       
 
     case 3: // Availability
-    workerProfile.availability = data.availability;
-      
-      // if (data.availabilityNotes) {
-      //   workerProfile.availability.notes = data.availabilityNotes;
-      // }
-      break;
-      
-    case 4: // Certification
-    workerProfile.certifications = data.certifications;
-      //  wil try later
-      
-      // workerProfile.residencyStatus = data.residencyStatus;
+      if (!data.availability?.customTimeSlots?.length) {
+        throw new Error('At least one custom time slot is required');
+      }
+      if (hasOverlappingSlots(data.availability.customTimeSlots)) {
+        throw new Error('Availability time slots cannot overlap on the same day');
+      }
+      if (!data.availability.suburb?.trim()) {
+        throw new Error('Suburb is required');
+      }
+      if (
+        typeof data.availability.kmWillingToTravel !== 'number' ||
+        data.availability.kmWillingToTravel < 1 ||
+        data.availability.kmWillingToTravel > 100
+      ) {
+        throw new Error('kmWillingToTravel must be a number between 1 and 100');
+      }
+      workerProfile.availability = data.availability;
+      workerProfile.markModified('availability');
       break;
 
-      
+    case 4: // Certification
+      workerProfile.certifications = data.certifications;
+      if (data.residencyStatus) {
+        workerProfile.residencyStatus = data.residencyStatus;
+      }
+      break;
 
     case 5: // Health Information
-      // Only update health information if it's provided and not empty
       if (data.healthInformation && Object.keys(data.healthInformation).length > 0) {
-        // Initialize healthInformation if it doesn't exist
         if (!workerProfile.healthInformation) {
           workerProfile.healthInformation = {};
         }
-        
-        // Merge the provided health information
-        Object.assign(workerProfile.healthInformation, data.healthInformation);
-        
-        // Mark the field as modified to ensure Mongoose detects changes
+        Object.assign(
+          workerProfile.healthInformation,
+          normalizeHealthInformation(data.healthInformation)
+        );
         workerProfile.markModified('healthInformation');
       }
       break;
@@ -152,12 +180,14 @@ exports.getOnboardingStatus = async (userId) => {
     };
   }
 
-  const currentStep = determineCurrentStep(workerProfile);
+  const { currentStep, nextAvailableStep } = determineSteps(workerProfile);
 
   return {
     started: true,
     currentStep,
+    nextAvailableStep,
     profileCompletion: workerProfile.profileCompleteness,
+    matchabilityScore: workerProfile.matchIndex?.matchabilityScore ?? 0,
     isComplete: workerProfile.profileCompleteness.percentage === 100,
   };
 };

@@ -1226,6 +1226,7 @@ exports.getDashboardKpis = asyncHandler(async (req, res) => {
       completedReferences,
       totalReferences,
       pendingTimesheets,
+      submittedClients,
     ] = await Promise.all([
       User.estimatedDocumentCount(),
       User.countDocuments({ createdAt: { $gte: currentStart } }),
@@ -1250,6 +1251,7 @@ exports.getDashboardKpis = asyncHandler(async (req, res) => {
       WorkerReference.countDocuments({ status: 'Completed' }),
       WorkerReference.estimatedDocumentCount(),
       Timesheet.countDocuments({ status: 'pending_review' }),
+      ClientProfile.countDocuments({ status: 'submitted' }),
     ]);
 
     return {
@@ -1262,6 +1264,7 @@ exports.getDashboardKpis = asyncHandler(async (req, res) => {
         totalClients,
         deletedClients,
         activeClients: activeClientCount,
+        submittedClients,
         pendingReferences,
         pendingTimesheets,
         completionRate: totalClients

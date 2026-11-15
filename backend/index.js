@@ -136,10 +136,14 @@ app.use('/api/v1/demo-mindee',MindeeRoutes);
 app.use('/api/v1/documents', DocumentOcrRoutes);
 app.use('/api/v1/timesheet',Timesheet)
 app.use('/api/v1/progress-note',ProgressNote);
+app.use('/api/v1/care-record', require('./routes/care-record-compliance-routes'));
 app.use('/api/v1/notifications', NotificationRoutes);
 app.use('/api/v1/cron', CronRoutes);
 app.use('/api/v1/client', ClientProfileRoutes);
+app.use('/api/v1/client/messages', require('./routes/client-messages-routes'));
 app.use('/api/v1/client/matching', ClientWorkerMatchingRoutes);
+const JobRoutes = require('./routes/job-routes');
+app.use('/api/v1/jobs', JobRoutes);
 
 // Temporary public route for search text regeneration (no auth required for migration)
 const AdminRegenerateSearchRoute = require('./routes/Client-Worker-Matching/admin-regenerate-search');

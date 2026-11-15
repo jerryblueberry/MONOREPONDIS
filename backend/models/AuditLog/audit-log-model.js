@@ -38,10 +38,17 @@ const auditLogSchema = new mongoose.Schema({
       'submitted',
       'approved',
       'rejected',
+      'returned',
       'shared',
       'status_changed',
       'deleted',
       'restored',
+      'archived',
+      'addendum',
+      'read',
+      'exported',
+      'acknowledged',
+      'reviewed',
     ],
     required: true,
   },
@@ -50,6 +57,10 @@ const auditLogSchema = new mongoose.Schema({
 
   changes: { type: mongoose.Schema.Types.Mixed },
 
+  /** Optional request context for compliance review (set when available). */
+  ipAddress: { type: String, maxlength: 64 },
+  userAgent: { type: String, maxlength: 512 },
+
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   createdAt: { type: Date, default: Date.now },
 }, {
@@ -57,6 +68,7 @@ const auditLogSchema = new mongoose.Schema({
 });
 
 auditLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1 });
+auditLogSchema.index({ entityType: 1, action: 1, createdAt: -1 });
 auditLogSchema.index({ subjectUserId: 1, createdAt: -1 });
 auditLogSchema.index({ createdBy: 1, createdAt: -1 });
 auditLogSchema.index({ createdAt: -1 });

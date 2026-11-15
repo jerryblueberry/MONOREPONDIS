@@ -1,3 +1,4 @@
+import { forwardRef } from "react";
 import { cn } from "../../../lib/cn";
 import { withIconSize } from "../../../lib/with-icon-size";
 import { cva } from "class-variance-authority";
@@ -7,10 +8,10 @@ const inputWrapperVariants = cva(
   [
     "flex w-full items-center gap-2 rounded-sm border border-border-default bg-bg-primary transition-colors",
     "hover:border-border-strong",
-    "focus-within:border-border-brand focus-within:shadow-none",
+    "focus-within:border-border-brand focus-within:bg-bg-primary focus-within:shadow-none focus-within:ring-0",
     "has-[:disabled]:border-border-disabled has-[:disabled]:bg-bg-disabled has-[:disabled]:shadow-none",
     "has-[[aria-invalid=true]]:border-border-error",
-    "has-[[aria-invalid=true]]:focus-within:border-border-error has-[[aria-invalid=true]]:focus-within:shadow-none",
+    "has-[[aria-invalid=true]]:focus-within:border-border-error has-[[aria-invalid=true]]:focus-within:shadow-none has-[[aria-invalid=true]]:focus-within:ring-0",
   ].join(" "),
   {
     variants: {
@@ -47,7 +48,7 @@ const iconSizeClassName: Record<InputSize, string> = {
 };
 
 export interface InputProps
-  extends Omit<React.ComponentPropsWithRef<"input">, "size"> {
+  extends Omit<React.ComponentPropsWithoutRef<"input">, "size"> {
   size?: InputSize;
   /** Marks the input as invalid; sets aria-invalid and the error border color. */
   error?: boolean;
@@ -66,26 +67,24 @@ export interface InputProps
 }
 
 /**
- * role=textbox · requires an associated label via Field · aria-invalid=true on error ·
- * aria-describedby links to the error/helper message (wired by Field) · a focused field
- * uses a solid brand border, and a focused invalid field uses a solid error border · leading text
- * is presentational, not part of the value · leading/trailing addons are separate controls
- * with their own labels and tab stops. Figma (node 6198:22642) states:
- * default/hover/focus/filled/disabled/error/error-focus; "filled" needs no prop.
+ * React 18-compatible input: ref must use forwardRef so react-hook-form register()
+ * attaches to the native control. role=textbox · Field wires label / aria-describedby.
  */
-export function Input({
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
+  {
+    wrapperRef,
+    className,
+    size = "md",
+    error,
+    leadingIcon,
+    trailingIcon,
+    leadingText,
+    leadingAddon,
+    trailingAddon,
+    ...props
+  },
   ref,
-  wrapperRef,
-  className,
-  size = "md",
-  error,
-  leadingIcon,
-  trailingIcon,
-  leadingText,
-  leadingAddon,
-  trailingAddon,
-  ...props
-}: InputProps) {
+) {
   return (
     <div
       ref={wrapperRef}
@@ -119,7 +118,7 @@ export function Input({
       {trailingAddon}
     </div>
   );
-}
+});
 
 Input.displayName = "Input";
 

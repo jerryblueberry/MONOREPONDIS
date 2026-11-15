@@ -3,30 +3,24 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Award,
-  Bell,
   ChevronDown,
   ClipboardList,
   Clock,
+  ScrollText,
   Cloud,
-  DatabaseBackup,
   Folder,
-  KeyRound,
-  Languages,
   LayoutDashboard,
   Library,
   LogOut,
-  Mail,
-  MessageSquare,
-  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
-  Shield,
   ShieldCheck,
   UserPlus,
   Users
 } from 'lucide-react';
 import { Badge } from '../ui/badge';
+import { SignOutConfirmDialog } from '../common/SignOutConfirmDialog';
 import { useAuth } from '../../hooks/useAuth';
 import { prefetchAdminDashboard } from '../../api/adminDashboard';
 
@@ -48,7 +42,7 @@ const MENU = [
     children: [
       { id: 'all-users', label: 'All Users', icon: Users, path: '/admin/users' },
       { id: 'add-user', label: 'Add User', icon: UserPlus, path: '/users/add' },
-      { id: 'user-roles', label: 'Roles & Permissions', icon: Shield, path: '/users/roles' }
+      { id: 'workers', label: 'Workers', icon: Users, path: '/admin/workers' }
     ]
   },
   {
@@ -57,16 +51,35 @@ const MENU = [
     icon: Users,
     children: [
       { id: 'all-clients', label: 'All Clients', icon: Users, path: '/admin/clients' },
-      { id: 'add-client', label: 'Add Client', icon: UserPlus, path: '/clients/add' },
-      { id: 'client-roles', label: 'Roles & Permissions', icon: Shield, path: '/clients/roles' }
+      {
+        id: 'awaiting-verification',
+        label: 'Awaiting verification',
+        icon: ShieldCheck,
+        path: '/admin/clients?status=submitted'
+      }
     ]
   },
   {
     id: 'timesheet',
-    label: 'Timesheets',
+    label: 'Care records',
     icon: Clock,
     children: [
-      { id: 'all-timesheets', label: 'View All TimeSheets', icon: Clock, path: '/time-sheets' }
+      { id: 'all-timesheets', label: 'Timesheets', icon: Clock, path: '/time-sheets' },
+      {
+        id: 'progress-note-reviews',
+        label: 'Progress note reviews',
+        icon: ClipboardList,
+        path: '/time-sheets?view=progress-notes'
+      },
+      { id: 'care-record-compliance', label: 'Compliance', icon: ShieldCheck, path: '/admin/care-record-compliance' },
+      { id: 'care-record-policy', label: 'Policy settings', icon: Settings, path: '/admin/care-record-policy' },
+      { id: 'care-record-logs', label: 'Care record logs', icon: ScrollText, path: '/admin/care-record-logs' },
+      {
+        id: 'progress-note-templates',
+        label: 'Note templates',
+        icon: ClipboardList,
+        path: '/admin/progress-note-templates',
+      },
     ]
   },
   {
@@ -90,25 +103,37 @@ const MENU = [
     label: 'Settings',
     icon: Settings,
     children: [
-      { id: 'general', label: 'General', icon: Settings, path: '/settings/general' },
-      { id: 'security', label: 'Security', icon: ShieldCheck, path: '/settings/security' },
-      { id: 'backup', label: 'Backup', icon: DatabaseBackup, path: '/settings/backup' },
-      { id: 'integrations', label: 'Integrations', icon: Cloud, path: '/settings/integrations' },
-      { id: 'api-keys', label: 'API Keys', icon: KeyRound, path: '/settings/api' },
-      { id: 'notifications', label: 'Notifications', icon: Bell, path: '/settings/notifications' },
-      { id: 'email', label: 'Email Settings', icon: Mail, path: '/settings/email' },
-      { id: 'sms', label: 'SMS Settings', icon: MessageSquare, path: '/settings/sms' },
-      { id: 'localization', label: 'Localization', icon: Languages, path: '/settings/localization' },
-      { id: 'appearance', label: 'Appearance', icon: Palette, path: '/settings/appearance' }
+      { id: 'general', label: 'General', icon: Settings, path: '/admin/settings/general' },
+      { id: 'security', label: 'Security', icon: ShieldCheck, path: '/admin/settings/security' }
     ]
   }
 ];
 
-const findByPath = (items, path) => {
+const pathMatchesLocation = (itemPath, { pathname, search }) => {
+  if (!itemPath) return false;
+  const [pathOnly, query = ''] = itemPath.split('?');
+  if (pathOnly !== pathname) return false;
+  if (!query) return true;
+  const required = new URLSearchParams(query);
+  const current = new URLSearchParams(search || '');
+  return [...required].every(([key, value]) => current.get(key) === value);
+};
+
+const findByLocation = (items, location) => {
+  // Prefer exact query matches first (e.g. awaiting verification).
   for (const item of items) {
-    if (item.path === path) return item.id;
+    if (item.path?.includes('?') && pathMatchesLocation(item.path, location)) return item.id;
     if (item.children) {
-      const match = findByPath(item.children, path);
+      const match = findByLocation(item.children, location);
+      if (match) return match;
+    }
+  }
+  for (const item of items) {
+    if (item.path && !item.path.includes('?') && pathMatchesLocation(item.path, location)) {
+      return item.id;
+    }
+    if (item.children) {
+      const match = findByLocation(item.children, location);
       if (match) return match;
     }
   }
@@ -154,6 +179,8 @@ const AdminSidebar = ({ navigate }) => {
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [openMenus, setOpenMenus] = useState({});
   const [selectedItem, setSelectedItem] = useState('dashboard');
+  const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const showLabels = isNarrow ? overlayOpen : !collapsed;
 
   useLayoutEffect(() => {
@@ -179,7 +206,7 @@ const AdminSidebar = ({ navigate }) => {
   }, []);
 
   useEffect(() => {
-    const matchingItemId = findByPath(MENU, location.pathname);
+    const matchingItemId = findByLocation(MENU, location);
     if (matchingItemId) {
       setSelectedItem(matchingItemId);
       const parentMenuId = findParent(MENU, matchingItemId);
@@ -188,7 +215,7 @@ const AdminSidebar = ({ navigate }) => {
     }
     if (location.pathname.includes('admin-dashboard')) setSelectedItem('dashboard');
     else if (location.pathname.includes('admin-reference')) setSelectedItem('questionnaire');
-  }, [location.pathname]);
+  }, [location.pathname, location.search]);
 
   useEffect(() => {
     if (user?.role !== 'admin') return undefined;
@@ -199,16 +226,20 @@ const AdminSidebar = ({ navigate }) => {
   const handleItemClick = async (itemId, path) => {
     setSelectedItem(itemId);
     if (isNarrow) setOverlayOpen(false);
-    if (itemId === 'logout') {
-      try {
-        await auth?.signOut?.(false);
-      } catch {
-        // Still leave the session screen if the request fails.
-      }
-      go('/', { replace: true });
-      return;
-    }
     if (path) go(path);
+  };
+
+  const confirmSignOut = async () => {
+    setSigningOut(true);
+    if (isNarrow) setOverlayOpen(false);
+    try {
+      await auth?.signOut?.(false);
+    } catch {
+      // Still leave the session screen if the request fails.
+    }
+    setSignOutOpen(false);
+    setSigningOut(false);
+    go('/', { replace: true });
   };
 
   const toggleSidebar = (event) => {
@@ -254,19 +285,21 @@ const AdminSidebar = ({ navigate }) => {
         }`}
         aria-label="Admin navigation"
       >
-        <div className={`flex border-b border-border-default py-3 ${showLabels ? 'items-center gap-3 px-4' : 'flex-col items-center gap-2 px-2'}`}>
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg-secondary text-body-sm font-medium text-fg-primary">
-            {initials}
-          </div>
-          {showLabels && (
-            <>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-body-md font-medium text-fg-primary">{name}</p>
-                <p className="truncate text-body-sm capitalize text-fg-secondary">{roleLabel}</p>
-              </div>
-              <Badge variant="gray" size="lg">Pro</Badge>
-            </>
-          )}
+        <div
+          className={`flex border-b border-border-default px-3 py-3 ${
+            showLabels ? 'items-center gap-2' : 'flex-col items-center gap-2'
+          }`}
+        >
+          {showLabels ? (
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <Badge variant="gray" fill="subtle" size="lg" className="capitalize">
+                {roleLabel}
+              </Badge>
+              <Badge variant="brand" fill="subtle" size="lg">
+                Pro
+              </Badge>
+            </div>
+          ) : null}
           <button
             type="button"
             className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-sm text-fg-secondary hover:bg-bg-secondary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
@@ -274,7 +307,11 @@ const AdminSidebar = ({ navigate }) => {
             aria-expanded={showLabels}
             onClick={toggleSidebar}
           >
-            {showLabels ? <PanelLeftClose className="h-4 w-4" aria-hidden="true" /> : <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />}
+            {showLabels ? (
+              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+            )}
           </button>
         </div>
 
@@ -335,20 +372,41 @@ const AdminSidebar = ({ navigate }) => {
         </nav>
 
         <div className="border-t border-border-default p-3">
+          <div
+            className={`mb-2 flex border-b border-border-default pb-3 ${
+              showLabels ? 'items-center gap-3 px-1' : 'justify-center'
+            }`}
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-bg-secondary text-body-sm font-medium text-fg-primary ring-1 ring-border-default">
+              {initials}
+            </div>
+            {showLabels ? (
+              <p className="min-w-0 flex-1 truncate text-body-md font-medium text-fg-primary" title={name}>
+                {name}
+              </p>
+            ) : null}
+          </div>
           <button
             type="button"
             className={`flex w-full cursor-pointer items-center rounded-sm py-2 text-body-sm font-medium text-fg-error hover:bg-bg-error-subtle focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] ${
               showLabels ? 'gap-3 px-3' : 'justify-center px-3'
             }`}
-            aria-label="Logout"
-            title={showLabels ? undefined : 'Logout'}
-            onClick={() => handleItemClick('logout')}
+            aria-label="Sign Out"
+            title={showLabels ? undefined : 'Sign Out'}
+            onClick={() => setSignOutOpen(true)}
           >
             <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
-            {showLabels && 'Logout'}
+            {showLabels && 'Sign Out'}
           </button>
         </div>
       </aside>
+
+      <SignOutConfirmDialog
+        open={signOutOpen}
+        onOpenChange={setSignOutOpen}
+        confirming={signingOut}
+        onConfirm={confirmSignOut}
+      />
     </>
   );
 };

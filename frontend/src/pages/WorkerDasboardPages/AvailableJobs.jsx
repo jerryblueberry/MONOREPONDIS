@@ -1,142 +1,165 @@
-import React, { useState, useEffect } from 'react';
-import {
-    Box,
-    Typography,
-    Chip,
-    useTheme,
-    useMediaQuery,
-    Fade,
-    Slide,
-    Zoom
-} from '@mui/material';
-import {
-    Work,
-    Rocket
-} from '@mui/icons-material';
+import { useEffect } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
+import { Loader2, RefreshCw } from 'lucide-react';
 import WorkerNavbar from '../../components/Navbar/WorkerNavbar';
 import DashboardSidebar from '../../components/workerDashboard/components/DashboardSidebar/DashboardSidebar';
+import { Badge } from '../../components/ui/badge';
+import { Button } from '../../components/ui/button/button';
+import { StatusBanner } from '../../components/ClientComponents/ClientSettings/SettingsPrimitives';
+import { applyToJob, fetchAvailableJobs } from '../../api/jobs';
 
+/**
+ * Worker Available Jobs — scored open jobs from matchIndex.
+ */
 const AvailableJobs = () => {
-    const theme = useTheme();
-    const isMobile = useMediaQuery(theme.breakpoints.down('md'));
+  const queryClient = useQueryClient();
 
-    const AnimatedIllustration = () => (
-        <Box
-            sx={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                mb: 4
-            }}
-        >
-            <Zoom in={true} timeout={1000}>
-                <Box
-                    sx={{
-                        width: { xs: 120, sm: 150, md: 180 },
-                        height: { xs: 120, sm: 150, md: 180 },
-                        borderRadius: '50%',
-                        background: `linear-gradient(135deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        animation: 'pulse 2s ease-in-out infinite',
-                        '@keyframes pulse': {
-                            '0%, 100%': { transform: 'scale(1)' },
-                            '50%': { transform: 'scale(1.05)' }
-                        }
-                    }}
-                >
-                    <Work sx={{ fontSize: { xs: 50, sm: 60, md: 70 }, color: 'white' }} />
-                </Box>
-            </Zoom>
-        </Box>
-    );
+  useEffect(() => {
+    document.title = 'Available jobs';
+  }, []);
 
-    return (
-        <Box>
-            <WorkerNavbar />
-            <Box sx={{ display: 'flex' }}>
-                <DashboardSidebar />
-                <Box
-                    sx={{
-                        flexGrow: 1,
-                        minHeight: '100vh',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        p: { xs: 2, sm: 3, md: 4 },
-                        mt: { xs: 8, md: 0 }
-                    }}
-                >
-                    <Box sx={{ 
-                        textAlign: 'center',
-                        maxWidth: { xs: '100%', sm: 500, md: 600 }
-                    }}>
-                        <Fade in={true} timeout={800}>
-                            <Chip
-                                icon={<Rocket />}
-                                label="Something Amazing is Coming"
-                                color="primary"
-                                variant="outlined"
-                                sx={{
-                                    mb: 3,
-                                    fontSize: { xs: '0.8rem', sm: '0.9rem' },
-                                    py: 1,
-                                    animation: 'bounce 2s ease-in-out infinite',
-                                    '@keyframes bounce': {
-                                        '0%, 20%, 50%, 80%, 100%': { transform: 'translateY(0)' },
-                                        '40%': { transform: 'translateY(-10px)' },
-                                        '60%': { transform: 'translateY(-5px)' }
-                                    }
-                                }}
-                            />
-                        </Fade>
+  const {
+    data,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isFetching,
+  } = useQuery({
+    queryKey: ['available-jobs'],
+    queryFn: fetchAvailableJobs,
+    retry: false,
+  });
 
-                        <AnimatedIllustration />
+  const applyMutation = useMutation({
+    mutationFn: applyToJob,
+    onSuccess: () => {
+      toast.success('Application submitted');
+      queryClient.invalidateQueries({ queryKey: ['available-jobs'] });
+    },
+    onError: (err) => {
+      toast.error(err?.response?.data?.message || 'Could not apply');
+    },
+  });
 
-                        <Slide in={true} direction="up" timeout={1000}>
-                            <Typography
-                                variant={isMobile ? 'h4' : 'h2'}
-                                component="h1"
-                                gutterBottom
-                                sx={{
-                                    fontWeight: 800,
-                                    fontSize: { xs: '1.8rem', sm: '2.5rem', md: '3rem' },
-                                    background: `linear-gradient(45deg, ${theme.palette.primary.main}, ${theme.palette.secondary.main})`,
-                                    backgroundClip: 'text',
-                                    WebkitBackgroundClip: 'text',
-                                    WebkitTextFillColor: 'transparent',
-                                    mb: 3,
-                                    lineHeight: 1.2
-                                }}
-                            >
-                                Jobs Portal
-                                <br />
-                                Coming Soon!
-                            </Typography>
-                        </Slide>
+  const jobs = data?.data || [];
+  const meta = data?.meta || {};
+  const screeningBlocked = error?.response?.data?.code === 'SCREENING_EXPIRED';
 
-                        <Slide in={true} direction="up" timeout={1200}>
-                            <Typography
-                                variant="h6"
-                                color="text.secondary"
-                                sx={{ 
-                                    mb: 4, 
-                                    lineHeight: 1.6,
-                                    fontSize: { xs: '1rem', sm: '1.1rem', md: '1.25rem' },
-                                    px: { xs: 1, sm: 2 }
-                                }}
-                            >
-                                We're crafting an exceptional job platform that will connect talented
-                                professionals with amazing opportunities. Get ready for a revolutionary
-                                career experience!
-                            </Typography>
-                        </Slide>
-                    </Box>
-                </Box>
-            </Box>
-        </Box>
-    );
+  return (
+    <div className="flex min-h-dvh flex-col bg-bg-secondary">
+      <WorkerNavbar />
+      <div className="flex min-h-0 flex-1">
+        <DashboardSidebar />
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
+          <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h1 className="text-display-xs font-semibold text-fg-primary">Available jobs</h1>
+              <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary">
+                Open roles ranked for your skills, location, and screening status.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => refetch()}
+              disabled={isFetching}
+            >
+              <RefreshCw className={`size-4 ${isFetching ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+          </header>
+
+          {meta.matchabilityScore != null ? (
+            <div className="mb-4">
+              <StatusBanner variant="info" title="Match readiness">
+                Your profile matchability score is {meta.matchabilityScore}/100.
+                {meta.screening?.hasNdisScreening
+                  ? ' NDIS screening on file.'
+                  : ' Add NDIS worker screening to unlock more roles.'}
+              </StatusBanner>
+            </div>
+          ) : null}
+
+          {screeningBlocked ? (
+            <StatusBanner variant="warning" title="Screening expired">
+              {error?.response?.data?.message ||
+                'Update your certifications before browsing jobs.'}
+            </StatusBanner>
+          ) : null}
+
+          {isLoading ? (
+            <div className="flex items-center gap-2 text-body-sm text-fg-secondary">
+              <Loader2 className="size-5 animate-spin text-fg-brand" />
+              Loading jobs…
+            </div>
+          ) : null}
+
+          {isError && !screeningBlocked ? (
+            <p className="text-body-sm text-fg-error" role="alert">
+              {error?.response?.data?.message || 'Could not load jobs.'}
+            </p>
+          ) : null}
+
+          {!isLoading && !screeningBlocked && jobs.length === 0 ? (
+            <p className="text-body-sm text-fg-secondary">
+              No open jobs right now. Check back soon or keep your availability up to date.
+            </p>
+          ) : null}
+
+          <ul className="flex flex-col gap-3">
+            {jobs.map((job) => (
+              <li
+                key={job._id}
+                className="flex flex-wrap items-start justify-between gap-4 rounded-md border border-border-default bg-bg-primary px-4 py-5 sm:px-5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-body-md font-semibold text-fg-primary">{job.title}</h2>
+                    <Badge size="lg" fill="subtle" variant="brand">
+                      {job.jobType || 'casual'}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-body-sm text-fg-secondary">
+                    {job.location?.suburb}, {job.location?.state}
+                    {job.hourlyRate?.min != null
+                      ? ` · $${job.hourlyRate.min}–$${job.hourlyRate.max}/hr`
+                      : ''}
+                  </p>
+                  <p className="mt-2 line-clamp-2 text-body-sm text-fg-secondary">
+                    {job.description}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {(job.workerCriteria?.required?.skills || []).slice(0, 6).map((s) => (
+                      <Badge key={s} size="lg" fill="subtle" variant="gray">
+                        {s}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-col items-end gap-2">
+                  {job.matchScore != null ? (
+                    <p className="text-body-md font-semibold tabular-nums text-fg-brand">
+                      {Math.round(job.matchScore)}% match
+                    </p>
+                  ) : null}
+                  <Button
+                    variant="primary"
+                    size="md"
+                    onClick={() => applyMutation.mutate(job._id)}
+                    loading={applyMutation.isPending}
+                  >
+                    Apply
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </main>
+      </div>
+    </div>
+  );
 };
 
 export default AvailableJobs;

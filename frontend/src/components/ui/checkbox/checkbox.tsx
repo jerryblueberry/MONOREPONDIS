@@ -8,7 +8,7 @@ import * as React from "react";
 
 const checkboxVariants = cva(
   [
-    "peer group flex shrink-0 items-center justify-center overflow-hidden border border-border-default bg-bg-primary text-fg-primary",
+    "peer group flex shrink-0 cursor-pointer items-center justify-center overflow-hidden border border-border-default bg-bg-primary text-fg-primary",
     "hover:border-border-strong",
     "focus-visible:outline-none focus-visible:border-[1.5px] focus-visible:border-border-brand focus-visible:shadow-[var(--shadow-glow-focus)]",
     "data-[state=unchecked]:active:border-border-brand data-[state=unchecked]:active:bg-bg-brand-subtle",
@@ -37,7 +37,7 @@ const checkboxVariants = cva(
 );
 
 const checkboxLabelVariants = cva(
-  "select-none font-normal text-fg-primary peer-disabled:cursor-not-allowed peer-disabled:text-fg-disabled",
+  "cursor-pointer select-none font-normal text-fg-primary peer-disabled:cursor-not-allowed peer-disabled:text-fg-disabled",
   {
     variants: {
       size: {
