@@ -16,8 +16,26 @@ export default defineConfig({
     port: 5173,
     host: true,
     strictPort: true,
+    // Cloudflare quick tunnels use random *.trycloudflare.com hosts
+    allowedHosts: ['.trycloudflare.com'],
     hmr: {
       overlay: true
+    }
+  },
+  // `vite preview` serves the production build for the tunnel demo (scripts/demo-share.sh).
+  // Same-origin /api proxy keeps cookies first-party and avoids CORS from the public URL.
+  preview: {
+    port: 4173,
+    host: true,
+    strictPort: true,
+    allowedHosts: ['.trycloudflare.com'],
+    proxy: {
+      '/api': {
+        target: process.env.DEMO_API_TARGET || 'http://127.0.0.1:8100',
+        changeOrigin: false,
+        timeout: 120000,
+        proxyTimeout: 120000
+      }
     }
   },
   optimizeDeps: {

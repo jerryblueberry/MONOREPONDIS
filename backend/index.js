@@ -61,6 +61,18 @@ const allowedOrigins = [
   "https://backend-for-the-saas-short-git-fbdf2e-jerryblueberrys-projects.vercel.app"
 ];
 
+// Env-driven origins: the canonical app URL plus optional comma-separated extras
+// (used by the Cloudflare tunnel demo, where the public URL changes every run).
+const envOrigins = [
+  process.env.FRONTEND_URL,
+  ...(process.env.ALLOWED_ORIGINS || '').split(','),
+]
+  .map((value) => (value || '').trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+envOrigins.forEach((origin) => {
+  if (!allowedOrigins.includes(origin)) allowedOrigins.push(origin);
+});
+
 // Allow Netlify preview deployments (pattern matching)
 const isNetlifyOrigin = (origin) => {
   if (!origin) return false;

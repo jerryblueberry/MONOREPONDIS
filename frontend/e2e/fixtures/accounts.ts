@@ -1,8 +1,9 @@
 /**
  * Canonical local E2E accounts for sidebar smoke (and future role tests).
- * Override any value with E2E_* env vars or frontend/.env.e2e.
+ * Override any value with E2E_* env vars or frontend/.env.e2e (gitignored).
  *
- * Shared password for these fixtures: Ktmduke@390
+ * The shared fixture password is never committed: set E2E_PASSWORD
+ * (see frontend/.env.e2e.example).
  */
 export type E2ERole = 'admin' | 'client' | 'worker';
 
@@ -14,8 +15,13 @@ export type E2EAccount = {
   homePath: string;
 };
 
-const SHARED_PASSWORD =
-  process.env.E2E_PASSWORD || process.env.E2E_ADMIN_PASSWORD || 'Ktmduke@390';
+const SHARED_PASSWORD = process.env.E2E_PASSWORD || process.env.E2E_ADMIN_PASSWORD;
+
+if (!SHARED_PASSWORD) {
+  throw new Error(
+    'E2E_PASSWORD is not set. Add it to frontend/.env.e2e (see .env.e2e.example) or export it.',
+  );
+}
 
 export const E2E_ACCOUNTS: Record<E2ERole, E2EAccount> = {
   admin: {

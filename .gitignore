@@ -2,6 +2,7 @@
 node_modules/
 dist/
 dist-ssr/
+dist-demo/
 build/
 coverage/
 .nyc_output/
@@ -20,6 +21,7 @@ pnpm-debug.log*
 !.env.example
 **/.env
 !**/.env.example
+!**/.env.*.example
 
 # OS / editor
 .DS_Store
