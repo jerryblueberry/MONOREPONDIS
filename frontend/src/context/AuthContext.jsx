@@ -22,7 +22,10 @@ const TOKEN_EXPIRY_BUFFER = 5 * 60; // 5 minutes in seconds
 const initialState = {
   user: null,
   isAuthenticated: false,
+  /** Session bootstrap only (PublicRoute / PrivateRoute gate). Not sign-in/out. */
   loading: true,
+  /** Sign-in / sign-out in progress — do not blank the app with “Checking authentication…”. */
+  busy: false,
   authError: null,
   tokenRefreshInProgress: false
 };
@@ -31,7 +34,8 @@ const initialState = {
 function authReducer(state, action) {
   switch (action.type) {
     case 'AUTH_START':
-      return { ...state, loading: true, authError: null };
+      // Keep `loading` as-is so login/logout does not remount PublicRoute into a stuck spinner.
+      return { ...state, busy: true, authError: null };
     case 'AUTH_SUCCESS':
       // Clear stored verification email on successful authentication
       try {
@@ -43,21 +47,24 @@ function authReducer(state, action) {
         ...state, 
         user: action.payload, 
         isAuthenticated: true, 
-        loading: false, 
+        loading: false,
+        busy: false,
         authError: null,
         tokenRefreshInProgress: false
       };
     case 'AUTH_FAIL':
       return { 
         ...state, 
-        loading: false, 
+        loading: false,
+        busy: false,
         authError: action.payload,
         tokenRefreshInProgress: false
       };
     case 'AUTH_LOGOUT':
       return { 
         ...initialState, 
-        loading: false 
+        loading: false,
+        busy: false,
       };
     case 'TOKEN_REFRESH_START':
       return {
@@ -126,7 +133,11 @@ const AuthProvider = ({ children }) => {
   }, []);
 
   const checkAndRefreshToken = useCallback(async (retryCount = 0, force = false) => {
-    if (refreshInFlight.current) return;
+    if (refreshInFlight.current) {
+      // Another refresh is running — wait briefly so callers don't proceed as if done.
+      await new Promise((r) => setTimeout(r, 400));
+      return;
+    }
     if (!force && retryCount === 0 && !isTokenExpiringSoon(TOKEN_EXPIRY_BUFFER)) return;
 
     refreshInFlight.current = true;
@@ -154,6 +165,8 @@ const AuthProvider = ({ children }) => {
         window.dispatchEvent(new CustomEvent('api:connection-error', {
           detail: { error, retryCount }
         }));
+      } else {
+        throw error;
       }
     } finally {
       refreshInFlight.current = false;
@@ -173,19 +186,28 @@ const AuthProvider = ({ children }) => {
 
   // Enhanced auth verification with connection monitoring
   useEffect(() => {
+    const VERIFY_TIMEOUT_MS = 15_000;
+
+    const withTimeout = (promise, ms) => {
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(Object.assign(new Error('Auth verification timed out'), { code: 'AUTH_TIMEOUT' }));
+        }, ms);
+      });
+      return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+    };
+
     const verifyAuth = async (retryCount = 0) => {
       try {
         const accessToken = getAccessToken();
 
         if (!accessToken) {
-          // No access token, try to refresh using cookies
+          // No access token, try to refresh using cookies (refresh already loads /auth/me)
           try {
-            await checkAndRefreshToken(0, true);
-            const userResponse = await api.get('/auth/me');
-            dispatch({ 
-              type: 'AUTH_SUCCESS', 
-              payload: userResponse.data.data.user 
-            });
+            await withTimeout(checkAndRefreshToken(0, true), VERIFY_TIMEOUT_MS);
+            // If refresh succeeded it already dispatched AUTH_SUCCESS; ensure loading is clear
+            dispatch({ type: 'SET_LOADING', payload: false });
             return;
           } catch (refreshError) {
             handleAuthExpired();
@@ -196,7 +218,7 @@ const AuthProvider = ({ children }) => {
         // Verify current token
         if (isTokenValid(accessToken)) {
           try {
-            const userResponse = await api.get('/auth/me');
+            const userResponse = await withTimeout(api.get('/auth/me'), VERIFY_TIMEOUT_MS);
             dispatch({ 
               type: 'AUTH_SUCCESS', 
               payload: userResponse.data.data.user 
@@ -206,12 +228,8 @@ const AuthProvider = ({ children }) => {
             if (error.response?.status === 401) {
               // Token is invalid, try to refresh using cookies
               try {
-                await checkAndRefreshToken(0, true);
-                const userResponse = await api.get('/auth/me');
-                dispatch({ 
-                  type: 'AUTH_SUCCESS', 
-                  payload: userResponse.data.data.user 
-                });
+                await withTimeout(checkAndRefreshToken(0, true), VERIFY_TIMEOUT_MS);
+                dispatch({ type: 'SET_LOADING', payload: false });
                 return;
               } catch (refreshError) {
                 handleAuthExpired();
@@ -224,12 +242,8 @@ const AuthProvider = ({ children }) => {
 
         // Access token is expired, try to refresh using cookies
         try {
-          await checkAndRefreshToken();
-          const userResponse = await api.get('/auth/me');
-          dispatch({ 
-            type: 'AUTH_SUCCESS', 
-            payload: userResponse.data.data.user 
-          });
+          await withTimeout(checkAndRefreshToken(0, true), VERIFY_TIMEOUT_MS);
+          dispatch({ type: 'SET_LOADING', payload: false });
           return;
         } catch (refreshError) {
           handleAuthExpired();
@@ -251,6 +265,12 @@ const AuthProvider = ({ children }) => {
           window.dispatchEvent(new CustomEvent('auth:connection-error', {
             detail: { error, retryCount }
           }));
+          dispatch({ type: 'SET_LOADING', payload: false });
+          return;
+        }
+
+        if (error.code === 'AUTH_TIMEOUT') {
+          console.warn('Auth verification timed out — clearing bootstrap gate');
           dispatch({ type: 'SET_LOADING', payload: false });
           return;
         }

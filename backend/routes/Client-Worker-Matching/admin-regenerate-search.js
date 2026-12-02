@@ -14,13 +14,19 @@
 const express = require('express');
 const router = express.Router();
 const WorkerProfile = require('../../models/worker-profile-model');
+const authMiddleware = require('../../middlewares/authMiddleware');
 
 /**
  * @route   GET /api/v1/admin/regenerate-search-text
  * @desc    Regenerate searchText for all worker profiles
- * @access  Public (TODO: Add admin auth in production)
+ * @access  Admin
  */
-router.get('/regenerate-search-text', async (req, res) => {
+router.get(
+  '/regenerate-search-text',
+  authMiddleware.protect,
+  authMiddleware.restrictTo('admin'),
+  async (req, res) => {
+
   try {
     console.log('🔄 Starting searchText regeneration...');
 

@@ -47,6 +47,7 @@ const DIETARY_RESTRICTIONS = [
 // Document types
 const DOCUMENT_TYPES = [
 	'ID',
+	'Driving_Licence',
 	'NDIS_Plan',
 	'ABN_Certificate',
 	'Insurance',

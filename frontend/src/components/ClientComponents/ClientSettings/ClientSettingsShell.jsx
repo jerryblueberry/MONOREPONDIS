@@ -24,7 +24,7 @@ const ClientSettingsShell = ({ title, description, children, statusBanner = null
   return (
     <>
       <WorkerNavbar />
-      <div className="flex h-dvh max-h-dvh flex-col overflow-hidden contain-paint bg-bg-secondary pt-[84px] min-[769px]:pt-[70px]">
+      <div className="flex h-dvh max-h-dvh flex-col overflow-clip contain-paint bg-bg-secondary pt-[84px] min-[769px]:pt-[70px]">
         <ClientSidebar reserveSpace={false} navigate={navigate} />
         <main className="ml-[72px] flex min-h-0 w-[calc(100%-72px)] flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain px-4 pb-10 transition-[margin,width] duration-200 ease-out min-[900px]:ml-[var(--client-sidebar-width,280px)] min-[900px]:w-[calc(100%-var(--client-sidebar-width,280px))]">
           <div className="flex w-full flex-col">

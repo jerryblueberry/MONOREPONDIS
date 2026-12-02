@@ -163,6 +163,51 @@ const CommunicationSkeleton = () => (
   </div>
 );
 
+const CarePlanSkeleton = () => (
+  <div className="grid gap-4 lg:grid-cols-2">
+    <CardShell>
+      <div className="divide-y divide-border-default py-1">
+        <div className="flex justify-between gap-4 py-3">
+          <Skeleton className="h-4 w-16" />
+          <Skeleton className="h-5 w-28" />
+        </div>
+        <div className="flex justify-between gap-4 py-3">
+          <Skeleton className="h-4 w-12" />
+          <Skeleton className="h-5 w-28" />
+        </div>
+      </div>
+    </CardShell>
+    <CardShell>
+      <div className="divide-y divide-border-default py-1">
+        <div className="flex justify-between gap-4 py-3">
+          <Skeleton className="h-4 w-14" />
+          <Skeleton className="h-5 w-24" />
+        </div>
+        <div className="flex justify-between gap-4 py-3">
+          <Skeleton className="h-4 w-12" />
+          <Skeleton className="h-5 w-24" />
+        </div>
+        <div className="flex justify-between gap-4 py-3">
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-5 w-24" />
+        </div>
+      </div>
+    </CardShell>
+    <CardShell>
+      <div className="py-4">
+        <ChipRowSkeleton count={4} />
+      </div>
+    </CardShell>
+    <CardShell>
+      <div className="py-4">
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="mt-2 h-4 w-full max-w-md" />
+        <Skeleton className="mt-2 h-4 w-full max-w-sm" />
+      </div>
+    </CardShell>
+  </div>
+);
+
 /**
  * Layout-matched loading placeholders for client profile tabs.
  * Use only while TanStack `isLoading` (no cached data yet).
@@ -173,6 +218,8 @@ export const ProfileFormSkeleton = ({ variant = 'basic' }) => {
       <PreferencesSkeleton />
     ) : variant === 'communication' ? (
       <CommunicationSkeleton />
+    ) : variant === 'carePlan' ? (
+      <CarePlanSkeleton />
     ) : (
       <BasicSkeleton />
     );

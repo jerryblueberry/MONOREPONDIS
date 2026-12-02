@@ -2,6 +2,52 @@
  * Helper functions for certification components
  */
 
+/** Field keys that describe the document — invalid without an uploaded file. */
+export const CERT_METADATA_FIELD_KEYS = [
+  'number',
+  'issuer',
+  'issuedDate',
+  'expiryDate',
+  'dateOfCompletion',
+  'degree',
+  'insuranceType',
+  'state',
+  'country',
+  'licenseNo',
+  'policeRefNo',
+  'workerScreeningId',
+  'subclass',
+  'fullName',
+  'full_name',
+];
+
+/**
+ * When documents are required but none are uploaded, clear stale Number / dates / OCR
+ * values so the drawer does not show details without a file.
+ *
+ * @param {object} cert
+ * @param {object} [certType]
+ * @returns {object}
+ */
+export const stripMetadataIfNoDocuments = (cert, certType) => {
+  if (!cert || typeof cert !== 'object') return cert;
+  if (!certType?.documentRequired) return cert;
+  if (Array.isArray(cert.documents) && cert.documents.length > 0) return cert;
+
+  const next = { ...cert };
+  const keys = new Set([
+    ...(Array.isArray(certType.requiredFields) ? certType.requiredFields : []),
+    ...CERT_METADATA_FIELD_KEYS,
+  ]);
+
+  keys.forEach((key) => {
+    if (!key || key === 'documents') return;
+    next[key] = undefined;
+  });
+
+  return next;
+};
+
 /**
  * Normalize certification type (handles both object and string formats)
  * @param {Object} certType - Certification type object

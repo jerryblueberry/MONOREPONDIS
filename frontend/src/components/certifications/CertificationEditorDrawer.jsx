@@ -15,13 +15,22 @@ import {
   SelectValue,
 } from '../ui/select/select';
 import DocumentPreview from '../workerForm/Modals/DocumentPreview';
-import { fetchCertificationByType, updateCertificationByType, deleteCertificationDocument } from '../../api/axios';
+import {
+  fetchCertificationByType,
+  updateCertificationByType,
+  deleteCertificationDocument,
+  replaceWorkerCertification,
+} from '../../api/axios';
 import { deleteCloudinaryImage } from '../../api/cloudinary';
 import { processCertificationDocument } from '../../api/documentOcr';
 import {
   mapOcrResponseToFormPatch,
   normalizeInsuranceTypeForForm,
 } from '../../lib/documentOcr/mapOcrToCertFields';
+import { expandOcrTargetFields } from '../../lib/documentOcr/expandOcrTargetFields';
+import { summarizeOcrReview } from '../../lib/documentOcr/ocrReview';
+import OcrLlmModeToggle from '../documentOcr/OcrLlmModeToggle';
+import OcrReviewBanner from '../documentOcr/OcrReviewBanner';
 import CertDocumentsField from './CertDocumentsField';
 import {
   AU_STATES,
@@ -77,6 +86,8 @@ const parseDegree = (raw, options = []) => {
 export default function CertificationEditorDrawer({
   open,
   typeId,
+  /** When set, save creates a replacement subdoc instead of overwriting. */
+  replaceCertId = null,
   onClose,
   onSaved,
 }) {
@@ -94,7 +105,9 @@ export default function CertificationEditorDrawer({
   const [showCustomInsurance, setShowCustomInsurance] = useState(false);
   const [customInsuranceDraft, setCustomInsuranceDraft] = useState('');
   const [isOcrExtracting, setIsOcrExtracting] = useState(false);
+  const [ocrUseLlm, setOcrUseLlm] = useState(false);
   const [ocrHint, setOcrHint] = useState('');
+  const [ocrReview, setOcrReview] = useState(null);
 
   const { data: certData, isLoading: certLoading, error: certQueryError } = useQuery({
     queryKey: ['certificationByType', typeId],
@@ -218,23 +231,32 @@ export default function CertificationEditorDrawer({
     if (!newest?.url || !cert?.certificationType) return;
 
     const certType = cert.certificationType;
-    const targetFields = Array.isArray(certType.requiredFields) ? [...certType.requiredFields] : [];
+    const targetFields = expandOcrTargetFields(
+      Array.isArray(certType.requiredFields) ? certType.requiredFields : [],
+    );
     setIsOcrExtracting(true);
     setOcrHint('');
+    setOcrReview(null);
 
     try {
-      const ocrResponse = await processCertificationDocument({
-        file_url: newest.url,
-        external_document_id: newest.publicId || newest.uid || null,
-        file_type_hint: newest.fileType || null,
-        mime_type: newest.fileType || null,
-        certification_type_name: certType.name,
-        target_fields: targetFields,
-        force: false,
-      });
+      const ocrResponse = await processCertificationDocument(
+        {
+          file_url: newest.url,
+          external_document_id: newest.publicId || newest.uid || null,
+          file_type_hint: newest.fileType || null,
+          mime_type: newest.fileType || null,
+          certification_type_name: certType.name,
+          target_fields: targetFields,
+        },
+        { enhanceWithAi: ocrUseLlm },
+      );
 
       if (!ocrResponse) {
-        setOcrHint('Automatic extraction was unavailable. You can enter the details manually.');
+        const review = summarizeOcrReview(null, {
+          fallbackHint: 'Automatic extraction was unavailable. You can enter the details manually.',
+        })
+        setOcrReview(review)
+        setOcrHint(review.hint)
         return;
       }
 
@@ -245,20 +267,25 @@ export default function CertificationEditorDrawer({
       const insuranceOptions = certType.insuranceSetting?.insuranceOptions
         || certType.insuranceTypeOptions
         || ['Public Liability', 'Professional Indemnity', 'Other'];
-      const { patch, filledKeys, status } = mapOcrResponseToFormPatch(ocrResponse, {
+      const { patch, filledKeys, status, aiSuggestedKeys } = mapOcrResponseToFormPatch(ocrResponse, {
         dateAs: 'date',
         targetFields,
         currentValues,
         insuranceOptions: insuranceOptions.filter((option) => option !== 'Other'),
         degreeOptions: certType.educationSetting?.degreeOptions || [],
+        // New image → replace prior suggestions with this process response
+        overwrite: 'newest',
       });
 
       if (filledKeys.length === 0) {
-        setOcrHint(
-          status === 'failed'
+        const review = summarizeOcrReview(ocrResponse, {
+          fallbackHint: status === 'failed'
             ? 'We could not read this document automatically. Please enter the details manually.'
-            : 'No new fields were auto-filled. Please check the document and enter any missing details.',
-        );
+            : 'No fields were extracted from this document. Please check the file and enter any missing details.',
+          aiSuggestedKeys: aiSuggestedKeys || [],
+        })
+        setOcrReview(review)
+        setOcrHint(review.hint)
         return;
       }
 
@@ -295,9 +322,14 @@ export default function CertificationEditorDrawer({
         // Keep the uploaded files even if OCR somehow returns a documents key
         documents: prev.documents || [],
       }));
-      setOcrHint(
-        'We filled some fields from your document. Please review them — you can still edit anything manually.',
-      );
+      const review = summarizeOcrReview(ocrResponse, {
+        fallbackHint: aiSuggestedKeys?.length
+          ? 'Some fields are AI-suggested — please confirm. You can still edit anything manually.'
+          : 'Fields updated from your document. Please review them — you can still edit anything manually.',
+        aiSuggestedKeys: aiSuggestedKeys || [],
+      })
+      setOcrReview(review)
+      setOcrHint(review.hint)
       setErrors((prevErrors) => {
         const cleared = { ...prevErrors };
         Object.keys(nextPatch).forEach((key) => {
@@ -307,11 +339,15 @@ export default function CertificationEditorDrawer({
       });
     } catch (error) {
       console.warn('Dashboard OCR skipped:', error);
-      setOcrHint('Automatic extraction failed. You can enter the details manually.');
+      const review = summarizeOcrReview(null, {
+        fallbackHint: 'Automatic extraction failed. You can enter the details manually.',
+      })
+      setOcrReview(review)
+      setOcrHint(review.hint)
     } finally {
       setIsOcrExtracting(false);
     }
-  }, [cert, form]);
+  }, [cert, form, ocrUseLlm]);
 
   const validate = useCallback(() => {
     const next = {};
@@ -403,36 +439,43 @@ export default function CertificationEditorDrawer({
         documents: docs,
       };
 
-      queryClient.setQueryData(['certificationByType', typeId], (old) => ({ ...(old || {}), ...payload }));
-      if (prevOnboarding?.success && prevOnboarding.data?.profile?.certifications) {
-        queryClient.setQueryData(['onboarding'], (old) => {
-          if (!old?.data?.profile?.certifications) return old;
-          return {
-            ...old,
-            data: {
-              ...old.data,
-              profile: {
-                ...old.data.profile,
-                certifications: old.data.profile.certifications.map((item) => {
-                  const id = item?.certificationType?._id || item?.certificationType;
-                  return id === typeId
-                    ? {
-                        ...item,
-                        ...payload,
-                        verificationStatus: 'Pending',
-                        rejectionReason: undefined,
-                        verificationDate: undefined,
-                        verifiedBy: undefined,
-                      }
-                    : item;
-                }),
-              },
-            },
-          };
+      if (replaceCertId) {
+        await replaceWorkerCertification(replaceCertId, {
+          certPath: 'certifications',
+          certificationType: typeId,
+          ...payload,
         });
+      } else {
+        queryClient.setQueryData(['certificationByType', typeId], (old) => ({ ...(old || {}), ...payload }));
+        if (prevOnboarding?.success && prevOnboarding.data?.profile?.certifications) {
+          queryClient.setQueryData(['onboarding'], (old) => {
+            if (!old?.data?.profile?.certifications) return old;
+            return {
+              ...old,
+              data: {
+                ...old.data,
+                profile: {
+                  ...old.data.profile,
+                  certifications: old.data.profile.certifications.map((item) => {
+                    const id = item?.certificationType?._id || item?.certificationType;
+                    return id === typeId
+                      ? {
+                          ...item,
+                          ...payload,
+                          verificationStatus: 'Pending',
+                          rejectionReason: undefined,
+                          verificationDate: undefined,
+                          verifiedBy: undefined,
+                        }
+                      : item;
+                  }),
+                },
+              },
+            };
+          });
+        }
+        await updateCertificationByType(typeId, payload);
       }
-
-      await updateCertificationByType(typeId, payload);
       await queryClient.invalidateQueries({ queryKey: ['onboarding'] });
       if (typeId) await queryClient.invalidateQueries({ queryKey: ['certificationByType', typeId] });
       onSaved?.();
@@ -444,10 +487,12 @@ export default function CertificationEditorDrawer({
     } finally {
       setSaving(false);
     }
-  }, [form, onClose, onSaved, queryClient, typeId, validate]);
+  }, [form, onClose, onSaved, queryClient, replaceCertId, typeId, validate]);
 
   const isLoading = certLoading && !cert;
-  const title = cert?.certificationType?.name || 'Edit certification';
+  const title = replaceCertId
+    ? `Replace ${cert?.certificationType?.name || 'certification'}`
+    : (cert?.certificationType?.name || 'Edit certification');
 
   return (
     <>
@@ -455,7 +500,9 @@ export default function CertificationEditorDrawer({
         open={open}
         onOpenChange={(next) => { if (!next) handleClose(); }}
         title={title}
-        description="Update details and documents for this credential."
+        description={replaceCertId
+          ? 'Upload a renewed document. Your previous certificate stays on file for audit.'
+          : 'Update details and documents for this credential.'}
         onClose={handleClose}
         closeDisabled={saving}
         banner={(
@@ -701,18 +748,22 @@ export default function CertificationEditorDrawer({
 
             {documentRequired ? (
               <div className="flex flex-col gap-2">
-                {isOcrExtracting || ocrHint ? (
-                  <p
-                    className={`text-body-sm ${isOcrExtracting ? 'text-fg-brand' : 'text-fg-secondary'}`}
-                    role="status"
-                  >
-                    {isOcrExtracting ? 'Reading your document…' : ocrHint}
-                  </p>
+                {isOcrExtracting || ocrHint || ocrReview ? (
+                  <OcrReviewBanner
+                    extracting={isOcrExtracting}
+                    review={ocrReview}
+                    hint={ocrHint}
+                  />
                 ) : (
                   <p className="text-body-sm text-fg-secondary">
                     Upload a clear copy and we can suggest values for empty fields. Manual entry always works.
                   </p>
                 )}
+                <OcrLlmModeToggle
+                  enabled={ocrUseLlm}
+                  onChange={setOcrUseLlm}
+                  disabled={saving || deletingIds.size > 0 || isOcrExtracting}
+                />
                 <CertDocumentsField
                   documents={form.documents || []}
                   required
@@ -752,5 +803,6 @@ CertificationEditorDrawer.propTypes = {
   open: PropTypes.bool,
   typeId: PropTypes.oneOfType([PropTypes.string, PropTypes.object]),
   onClose: PropTypes.func,
+  replaceCertId: PropTypes.string,
   onSaved: PropTypes.func,
 };

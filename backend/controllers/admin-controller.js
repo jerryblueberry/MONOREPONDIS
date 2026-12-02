@@ -48,9 +48,13 @@ const calculateOverallVerificationStatus = (worker) => {
     const backgroundCheckPassed = worker.verificationStatus?.backgroundCheckPassed || false;
     const skillsVerified = worker.verificationStatus?.skillsVerified || false;
 
-    // Check if any certification is not 'Verified'
-    const certifications = worker.certifications || [];
-    const otherCertifications = worker.otherCertifications || [];
+    // Check if any active (non-superseded) certification is not 'Verified'
+    const certifications = (worker.certifications || []).filter(
+      (cert) => !cert.supersededAt && !cert.supersededBy,
+    );
+    const otherCertifications = (worker.otherCertifications || []).filter(
+      (cert) => !cert.supersededAt && !cert.supersededBy,
+    );
     
     // Check if any certification has non-verified status
     const hasNonVerifiedCert = certifications.some(cert => 
@@ -113,14 +117,20 @@ exports.getAllWorkers = asyncHandler(async (req, res) => {
             match.residencyStatus = residencyStatus;
         }
         if (availability) {
+            // Phase 3: filter via matchIndex.availableDays / customTimeSlots (legacy weeklySchedule retired)
             const availabilitySlots = String(availability)
                 .split(',')
                 .map((slot) => slot.trim())
                 .filter(Boolean);
             if (availabilitySlots.length) {
-                match['availability.weeklySchedule'] = {
-                    $elemMatch: { slots: { $in: availabilitySlots } },
-                };
+                match.$or = [
+                    { 'matchIndex.availableDays': { $in: availabilitySlots } },
+                    {
+                        'availability.customTimeSlots': {
+                            $elemMatch: { dayOfWeek: { $in: availabilitySlots } },
+                        },
+                    },
+                ];
             }
         }
         if (skillsParam) {
@@ -191,7 +201,11 @@ exports.getAllWorkers = asyncHandler(async (req, res) => {
                             expectedHourlyRate: 1,
                             'verificationStatus.overall': 1,
                             residencyStatus: 1,
-                            'availability.weeklySchedule': 1,
+                            'availability.customTimeSlots': 1,
+                            'availability.suburb': 1,
+                            'matchIndex.availableDays': 1,
+                            'matchIndex.slotCount': 1,
+                            'matchIndex.suburb': 1,
                             lastActiveDate: 1,
                             'user.firstName': 1,
                             'user.lastName': 1,
@@ -208,7 +222,9 @@ exports.getAllWorkers = asyncHandler(async (req, res) => {
         const rows = facet?.data || [];
 
         const transformedWorkers = rows.map((worker) => {
-            const schedule = worker.availability?.weeklySchedule || [];
+            const slots = worker.availability?.customTimeSlots || [];
+            const availableDays = worker.matchIndex?.availableDays || [];
+            const slotCount = worker.matchIndex?.slotCount ?? slots.length;
             return {
                 id: worker._id,
                 name: `${worker.user?.firstName || ''} ${worker.user?.lastName || ''}`.trim() || 'N/A',
@@ -219,9 +235,13 @@ exports.getAllWorkers = asyncHandler(async (req, res) => {
                 hourlyRate: worker.expectedHourlyRate || 0,
                 verificationStatus: worker.verificationStatus?.overall || 'Unverified',
                 residencyStatus: worker.residencyStatus || 'Not Specified',
-                availability: schedule,
+                availability: availableDays.length
+                    ? availableDays
+                    : slots.map((s) => s.dayOfWeek).filter(Boolean),
+                suburb: worker.matchIndex?.suburb || worker.availability?.suburb || null,
+                slotCount,
                 lastActive: worker.lastActiveDate || new Date(),
-                isAvailable: schedule.some((day) => day.slots && day.slots.length > 0) || false,
+                isAvailable: slotCount > 0,
             };
         });
 
@@ -322,12 +342,32 @@ exports.getWorkerById = asyncHandler(async(req, res) => {
                 issuedDate: cert.issuedDate,
                 expiryDate: cert.expiryDate,
                 degree: cert.degree,
+                insuranceType: cert.insuranceType,
                 documents: cert.documents,
                 verificationStatus: cert.verificationStatus,
                 verifiedBy: cert.verifiedBy,
                 verificationDate: cert.verificationDate,
-                rejectionReason: cert.rejectionReason
+                rejectionReason: cert.rejectionReason,
+                lastOcrReviewId: cert.lastOcrReviewId || null,
+                lastOcrDocumentId: cert.lastOcrDocumentId || null,
+                lastOcrAt: cert.lastOcrAt || null,
             })),
+            otherCertifications: (worker.otherCertifications || []).map((cert) => ({
+                _id: cert._id,
+                certificationTitle: cert.certificationTitle,
+                documentName: cert.documentName,
+                number: cert.number,
+                issuer: cert.issuer,
+                issuedDate: cert.issuedDate,
+                expiryDate: cert.expiryDate,
+                documents: cert.documents,
+                verificationStatus: cert.verificationStatus,
+                rejectionReason: cert.rejectionReason,
+                lastOcrReviewId: cert.lastOcrReviewId || null,
+                lastOcrDocumentId: cert.lastOcrDocumentId || null,
+                lastOcrAt: cert.lastOcrAt || null,
+            })),
+            documentTracking: null,
             healthInformation: {
                 hasWorkersCompensation: worker.healthInformation.hasWorkersCompensation,
                 workersCompensationDetails: worker.healthInformation.workersCompensationDetails,
@@ -352,11 +392,58 @@ exports.getWorkerById = asyncHandler(async(req, res) => {
             profileImage: worker.profileImage || null,
             verificationStatus: worker.verificationStatus,
             profileCompleteness: worker.profileCompleteness,
+            eligibilitySummary: worker.eligibilitySummary || null,
+            matchIndex: worker.matchIndex || null,
+            onboardingComplete: worker.onboardingComplete,
             ratings: worker.ratings,
             lastActiveDate: worker.lastActiveDate,
             createdAt: worker.createdAt,
             updatedAt: worker.updatedAt
         };
+
+        // Live eligibility dimensions (also refreshes cache)
+        let eligibility = null;
+        try {
+            const {
+                evaluateWorkerEligibility,
+                cacheEligibilitySummary,
+            } = require('../services/workerComplianceEvaluationService');
+            eligibility = await evaluateWorkerEligibility({
+                workerProfileId: worker._id,
+            });
+            cacheEligibilitySummary(worker._id, eligibility).catch(() => {});
+            transformedWorker.eligibility = eligibility;
+            transformedWorker.eligibilitySummary = {
+                eligible: eligibility.eligible,
+                blockerCodes: (eligibility.blockers || []).map((b) => b.code),
+                warningCodes: (eligibility.warnings || []).map((w) => w.code),
+                dimensions: eligibility.dimensions,
+                evaluatedAt: eligibility.evaluatedAt,
+                policyVersion: eligibility.policyVersion,
+            };
+        } catch (evalErr) {
+            console.warn('Eligibility evaluate skipped:', evalErr.message);
+        }
+
+        try {
+            const tracking = await DocumentTracking.findOne({ userId: worker.user._id })
+                .select('overAlldocuments')
+                .lean();
+            transformedWorker.documentTracking = {
+                documents: (tracking?.overAlldocuments || []).map((doc) => ({
+                    documentName: doc.documentName,
+                    documentType: doc.documentType,
+                    documentUrl: doc.documentUrl || doc.url,
+                    url: doc.documentUrl || doc.url,
+                    uploadDate: doc.uploadDate,
+                    isVerified: doc.isVerified,
+                    fileName: doc.documentName,
+                })),
+            };
+        } catch (trackErr) {
+            console.warn('DocumentTracking load skipped:', trackErr.message);
+            transformedWorker.documentTracking = { documents: [] };
+        }
 
         res.status(200).json({
             success: true,
@@ -418,6 +505,13 @@ exports.updateCertificationStatus = asyncHandler(async (req, res) => {
         certification.verificationStatus = verificationStatus;
         certification.verifiedBy = req.user._id; // Assuming req.user contains the admin's info
         certification.verificationDate = new Date();
+        if (verificationStatus === 'Verified') {
+          certification.verificationAxis = 'VERIFIED';
+        } else if (verificationStatus === 'Rejected') {
+          certification.verificationAxis = 'REJECTED';
+        } else if (verificationStatus === 'Pending') {
+          certification.verificationAxis = 'PENDING_REVIEW';
+        }
         
         // Handle rejection reason
         if (verificationStatus === 'Rejected') {
@@ -426,12 +520,23 @@ exports.updateCertificationStatus = asyncHandler(async (req, res) => {
             certification.rejectionReason = undefined; // Clear rejection reason if status is not Rejected
         }
 
+        // Verified replacement stops reminders on the prior document
+        if (verificationStatus === 'Verified' && certification.replacementFor) {
+          try {
+            const { markSupersededIfReplacementVerified } = require('../services/documentExpiryService');
+            markSupersededIfReplacementVerified(worker.certifications, certification);
+          } catch {
+            /* non-fatal */
+          }
+        }
+
         // Recalculate overall verification status based on certificate statuses
         const newOverallStatus = calculateOverallVerificationStatus(worker);
         worker.verificationStatus.overall = newOverallStatus;
 
-        // If any certificate is not verified, set identityVerified to false
-        const allCertifications = [...(worker.certifications || []), ...(worker.otherCertifications || [])];
+        // If any active certificate is not verified, set identityVerified to false
+        const allCertifications = [...(worker.certifications || []), ...(worker.otherCertifications || [])]
+          .filter((cert) => !cert.supersededAt && !cert.supersededBy);
         const hasNonVerifiedCert = allCertifications.some(cert => cert.verificationStatus !== 'Verified');
         
         if (hasNonVerifiedCert) {
@@ -445,6 +550,23 @@ exports.updateCertificationStatus = asyncHandler(async (req, res) => {
 
         // Save the worker profile
         await worker.save();
+
+        // Mandatory verification changes should refresh eligibility (optional certs do not blanket-suspend)
+        try {
+          const CertificationType = require('../models/certification-type-model');
+          const typeDoc = certification.certificationType
+            ? await CertificationType.findById(certification.certificationType).select('isMandatory').lean()
+            : null;
+          if (typeDoc?.isMandatory) {
+            const { refreshEligibilitySummaries } = require('../services/workerComplianceEvaluationService');
+            await refreshEligibilitySummaries([worker._id], { concurrency: 1 });
+          }
+        } catch (eligErr) {
+          logger.warn('Eligibility refresh after cert status change failed', {
+            workerId,
+            error: eligErr.message,
+          });
+        }
 
         const workerAuditService = require('../services/workerAuditService');
         workerAuditService

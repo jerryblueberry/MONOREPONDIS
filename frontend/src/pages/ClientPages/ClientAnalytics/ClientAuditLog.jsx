@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
 import { format } from 'date-fns';
 import { Loader2 } from 'lucide-react';
-import ClientPage from '../../../components/ClientComponents/ClientPage';
-import ClientBreadcrumb from '../../../components/ClientComponents/ClientBreadcrumb';
+import ClientAnalyticsShell from '../../../components/ClientComponents/ClientAnalytics/ClientAnalyticsShell';
+import { StatusBanner } from '../../../components/ClientComponents/ClientSettings/SettingsPrimitives';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button/button';
 import {
@@ -19,7 +18,6 @@ import { useAuditLog } from '../../../stores/useClientProfileStore';
 const cellRule = 'shadow-[inset_0_-1px_0_var(--border-default)]';
 
 export default function ClientAuditLog() {
-  const navigate = useNavigate();
   const [skip, setSkip] = useState(0);
   const limit = 25;
   const { data, isLoading, isError, error, refetch, isFetching } = useAuditLog({ limit, skip });
@@ -27,43 +25,33 @@ export default function ClientAuditLog() {
   const logs = data?.auditLogs || [];
   const pagination = data?.pagination || { total: 0, hasMore: false };
 
-  useEffect(() => {
-    document.title = 'Audit log | Client';
-  }, []);
-
   return (
-    <ClientPage mainClassName="overflow-hidden pb-4" contentClassName="min-h-0 flex-1 gap-0">
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0">
-          <ClientBreadcrumb
-            items={[
-              { label: 'Dashboard', onClick: () => navigate('/client-dashboard') },
-              { label: 'Analytics' },
-              { label: 'Audit log' },
-            ]}
-          />
-          <header className="mt-6 mb-4">
-            <h1 className="text-display-xs font-semibold text-fg-primary">Audit log</h1>
-            <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary">
-              Who changed what on your profile — for compliance reviews and support tickets.
-            </p>
-          </header>
-        </div>
-
-        {isError ? (
-          <div className="rounded-sm border border-border-error bg-bg-error-subtle px-4 py-5 text-fg-error" role="alert">
-            <p className="font-medium">Audit log could not be loaded</p>
-            <p className="mt-1 text-body-sm">{error?.message || 'Try again'}</p>
-            <Button type="button" variant="primary" size="md" className="mt-3 cursor-pointer" onClick={() => refetch()}>
-              Try again
-            </Button>
-          </div>
-        ) : (
+    <ClientAnalyticsShell
+      title="Audit log"
+      description="Who changed what on your profile — for compliance reviews and support tickets."
+    >
+      {isError ? (
+        <StatusBanner variant="error" title="Audit log could not be loaded">
+          <p className="text-body-sm text-fg-secondary">
+            {error?.message || 'Try again later.'}
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            className="mt-3 cursor-pointer"
+            onClick={() => refetch()}
+          >
+            Retry
+          </Button>
+        </StatusBanner>
+      ) : (
+        <div className="min-h-[28rem]">
           <Table
             aria-label="Audit log"
             aria-busy={isFetching}
             className="min-w-[52rem]"
-            containerClassName="min-h-0 flex-1"
+            containerClassName="min-h-[28rem]"
             footer={(
               <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
                 <p className="text-body-sm tabular-nums text-fg-secondary">
@@ -123,7 +111,9 @@ export default function ClientAuditLog() {
                 logs.map((row, index) => (
                   <TableRow key={`${row._id || row.field}-${index}`}>
                     <TableCell className={`${cellRule} tabular-nums text-body-sm`}>
-                      {row.changedAt ? format(new Date(row.changedAt), 'd MMM yyyy · HH:mm') : '—'}
+                      {row.changedAt
+                        ? format(new Date(row.changedAt), 'd MMM yyyy · HH:mm')
+                        : '—'}
                     </TableCell>
                     <TableCell className={cellRule}>
                       <p className="text-body-md text-fg-primary">
@@ -149,8 +139,8 @@ export default function ClientAuditLog() {
               )}
             </TableBody>
           </Table>
-        )}
-      </div>
-    </ClientPage>
+        </div>
+      )}
+    </ClientAnalyticsShell>
   );
 }

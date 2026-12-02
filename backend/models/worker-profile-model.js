@@ -92,16 +92,16 @@ const workerProfileSchema = new mongoose.Schema(
         type:String,
         trim: true,
       },
-      // Geo point for radius matching (optional until geocoded)
+      // Geo point for radius matching (optional until geocoded).
+      // Do not default type to Point — { type: 'Point' } without coordinates
+      // breaks the sparse 2dsphere index on save.
       location: {
         type: {
           type: String,
           enum: ['Point'],
-          default: 'Point',
         },
         coordinates: {
           type: [Number], // [lng, lat]
-          default: undefined,
         },
       },
       customTimeSlots: [
@@ -164,6 +164,22 @@ const workerProfileSchema = new mongoose.Schema(
         certificationTitle:{
           type:String,
         },
+        issuedDate: { type: Date },
+        expiryDate: { type: Date },
+        documentKey: { type: String, index: true },
+        verificationAxis: {
+          type: String,
+          enum: ['UPLOADED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED', 'REPLACEMENT_REQUIRED'],
+        },
+        expiryStatus: {
+          type: String,
+          enum: ['NO_EXPIRY', 'DATE_REQUIRED', 'VALID', 'EXPIRING_SOON', 'EXPIRING_URGENT', 'EXPIRED'],
+        },
+        expiryEvaluatedAt: { type: Date },
+        daysRemaining: { type: Number },
+        replacementFor: { type: String },
+        supersededAt: { type: Date },
+        supersededBy: { type: String },
         documents: [
           {
             url: {
@@ -199,6 +215,8 @@ const workerProfileSchema = new mongoose.Schema(
             
           },
         ],
+        number: { type: String },
+        issuer: { type: String },
         verificationStatus: {
           type: String,
           enum: ['Pending', 'Verified', 'Rejected', 'Expiring Soon', 'Expired'],
@@ -210,7 +228,12 @@ const workerProfileSchema = new mongoose.Schema(
         },
         verificationDate: Date,
         rejectionReason: String,
-        
+        lastOcrReviewId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'DocumentIntelligenceReview',
+        },
+        lastOcrDocumentId: { type: String },
+        lastOcrAt: { type: Date },
       },
     ],
 
@@ -596,7 +619,27 @@ const workerProfileSchema = new mongoose.Schema(
         },
         verificationDate: Date,
         rejectionReason: String,
-        _id: false,
+        /** Latest admin Document Intelligence review pointers (Phase 1 governance). */
+        lastOcrReviewId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: 'DocumentIntelligenceReview',
+        },
+        lastOcrDocumentId: { type: String },
+        lastOcrAt: { type: Date },
+        documentKey: { type: String, index: true },
+        verificationAxis: {
+          type: String,
+          enum: ['UPLOADED', 'PENDING_REVIEW', 'VERIFIED', 'REJECTED', 'REPLACEMENT_REQUIRED'],
+        },
+        expiryStatus: {
+          type: String,
+          enum: ['NO_EXPIRY', 'DATE_REQUIRED', 'VALID', 'EXPIRING_SOON', 'EXPIRING_URGENT', 'EXPIRED'],
+        },
+        expiryEvaluatedAt: { type: Date },
+        daysRemaining: { type: Number },
+        replacementFor: { type: String },
+        supersededAt: { type: Date },
+        supersededBy: { type: String },
       },
     ],
 
@@ -894,6 +937,50 @@ const workerProfileSchema = new mongoose.Schema(
       referencesSubmittedCount: { type: Number, default: 0 },
       matchabilityScore: { type: Number, default: 0, min: 0, max: 100 },
       updatedAt: Date,
+    },
+
+    /**
+     * Cached eligibility snapshot (Phase 2). Recomputed on admin evaluate / apply.
+     * Source of truth remains evaluateWorkerEligibility — this is display/query cache only.
+     */
+    eligibilitySummary: {
+      eligible: { type: Boolean, default: null },
+      blockerCodes: [String],
+      warningCodes: [String],
+      dimensions: { type: mongoose.Schema.Types.Mixed },
+      evaluatedAt: Date,
+      policyVersion: { type: String, default: 'v1-static' },
+    },
+
+    /**
+     * Worker notification channel preferences (Phase 2).
+     */
+    notificationPreferences: {
+      email: {
+        jobAlerts: { type: Boolean, default: true },
+        applicationUpdates: { type: Boolean, default: true },
+        certificationExpiry: { type: Boolean, default: true },
+        documentVerification: { type: Boolean, default: true },
+        timesheetUpdates: { type: Boolean, default: true },
+        progressNoteUpdates: { type: Boolean, default: true },
+        matchingInvites: { type: Boolean, default: true },
+        shiftOffers: { type: Boolean, default: true },
+        rosterUpdates: { type: Boolean, default: true },
+        marketing: { type: Boolean, default: false },
+      },
+      sms: {
+        urgentAlerts: { type: Boolean, default: true },
+        certificationExpiry: { type: Boolean, default: false },
+      },
+      inApp: {
+        enabled: { type: Boolean, default: true },
+      },
+      quietHours: {
+        enabled: { type: Boolean, default: false },
+        start: { type: String, default: '21:00', trim: true },
+        end: { type: String, default: '07:00', trim: true },
+      },
+      updatedAt: { type: Date, default: Date.now },
     },
   },
   {
@@ -1661,6 +1748,17 @@ workerProfileSchema.statics.calculateProfileCompleteness = function calculate(pr
   return calculateProfileCompleteness(profile);
 };
 
+workerProfileSchema.pre('validate', function unsetIncompleteAvailabilityPoint(next) {
+  const loc = this.availability?.location;
+  if (!loc) return next();
+  const coords = loc.coordinates;
+  if (!Array.isArray(coords) || coords.length !== 2) {
+    this.availability.location = undefined;
+    this.markModified('availability');
+  }
+  return next();
+});
+
 workerProfileSchema.statics.calculateProfileCompletenessAsync = function calculateAsync(profile) {
   return calculateProfileCompletenessAsync(profile);
 };
@@ -1672,6 +1770,10 @@ workerProfileSchema.statics.generateSearchText = function searchText(profile) {
 workerProfileSchema.index({ 'matchIndex.hasNdisScreening': 1 });
 workerProfileSchema.index({ 'matchIndex.suburb': 1, 'matchIndex.expectedHourlyRate': 1 });
 workerProfileSchema.index({ 'matchIndex.matchabilityScore': -1 });
+workerProfileSchema.index({ 'matchIndex.availableDays': 1, 'matchIndex.slotCount': -1 });
 workerProfileSchema.index({ 'availability.location': '2dsphere' }, { sparse: true });
+workerProfileSchema.index({ 'eligibilitySummary.eligible': 1, 'eligibilitySummary.evaluatedAt': -1 });
+workerProfileSchema.index({ 'certifications.verificationStatus': 1 });
+workerProfileSchema.index({ 'otherCertifications.verificationStatus': 1 });
 
 module.exports = mongoose.model('WorkerProfile', workerProfileSchema);

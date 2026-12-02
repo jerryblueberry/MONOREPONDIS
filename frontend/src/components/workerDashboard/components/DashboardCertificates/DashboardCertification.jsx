@@ -142,6 +142,7 @@ const DashboardCertification = ({ onboardingData }) => {
   const [previewDoc, setPreviewDoc] = useState(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editorTypeId, setEditorTypeId] = useState(null);
+  const [replaceCertId, setReplaceCertId] = useState(null);
   const [otherEditorOpen, setOtherEditorOpen] = useState(false);
   const [otherEditorId, setOtherEditorId] = useState(null);
   const [otherMode, setOtherMode] = useState('edit');
@@ -149,11 +150,11 @@ const DashboardCertification = ({ onboardingData }) => {
   const [actionError, setActionError] = useState('');
 
   const certifications = useMemo(
-    () => onboardingData?.data?.profile?.certifications || [],
+    () => (onboardingData?.data?.profile?.certifications || []).filter((c) => !c?.supersededAt),
     [onboardingData],
   );
   const otherCertifications = useMemo(
-    () => onboardingData?.data?.profile?.otherCertifications || [],
+    () => (onboardingData?.data?.profile?.otherCertifications || []).filter((c) => !c?.supersededAt),
     [onboardingData],
   );
 
@@ -218,6 +219,7 @@ const DashboardCertification = ({ onboardingData }) => {
   const openProfessional = useCallback((cert) => {
     const typeId = cert?.certificationType?._id || cert?.certificationType;
     if (!typeId) return;
+    setReplaceCertId(null);
     setEditorTypeId(typeId);
     setEditorOpen(true);
   }, []);
@@ -228,6 +230,23 @@ const DashboardCertification = ({ onboardingData }) => {
     setOtherMode('edit');
     setOtherEditorId(oid);
     setOtherEditorOpen(true);
+  }, []);
+
+  const openReplace = useCallback((cert, kind) => {
+    if (kind === 'other') {
+      const oid = cert?._id || cert?.id;
+      if (!oid) return;
+      setOtherMode('replace');
+      setOtherEditorId(oid);
+      setOtherEditorOpen(true);
+      return;
+    }
+    const typeId = cert?.certificationType?._id || cert?.certificationType;
+    const certId = cert?._id || cert?.id || cert?.documentKey;
+    if (!typeId || !certId) return;
+    setReplaceCertId(String(certId));
+    setEditorTypeId(typeId);
+    setEditorOpen(true);
   }, []);
 
   const addOther = useCallback(() => {
@@ -343,8 +362,15 @@ const DashboardCertification = ({ onboardingData }) => {
                     cert={cert}
                     kind={rowKind}
                     showEdit={shouldShowEdit(cert, today) || rowKind === 'other' || activeTab === 0}
+                    showReplace={
+                      !cert?.supersededAt
+                      && ['expired', 'expiring soon', 'expiring urgent', 'rejected'].includes(
+                        getComputedStatus(cert, today),
+                      )
+                    }
                     onEditHover={prefetchOnboarding}
                     onEdit={() => (rowKind === 'other' ? openOther(cert) : openProfessional(cert))}
+                    onReplace={() => openReplace(cert, rowKind)}
                     onDelete={rowKind === 'other' ? () => handleDeleteOther(cert) : undefined}
                     onPreview={(doc) => setPreviewDoc(doc)}
                   />
@@ -364,9 +390,11 @@ const DashboardCertification = ({ onboardingData }) => {
       <CertificationEditorDrawer
         open={editorOpen}
         typeId={editorTypeId}
+        replaceCertId={replaceCertId}
         onClose={() => {
           setEditorOpen(false);
           setEditorTypeId(null);
+          setReplaceCertId(null);
         }}
         onSaved={handleSaved}
       />

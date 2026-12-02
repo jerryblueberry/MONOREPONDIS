@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, User, Briefcase, Calendar, GraduationCap, Shield } from 'lucide-react';
 import { Badge } from '../../../ui/badge';
 import useOnboardingStore from '../../../../stores/useOnboardingStore';
+import { getOrderedOnboardingProgress } from '../../../../utils/onboardingSteps';
 
 const STEPS_CONFIG = [
   {
@@ -69,24 +70,37 @@ const OnboardingPrompt = ({
     [percentage]
   );
 
+  const orderedProgress = useMemo(
+    () => getOrderedOnboardingProgress(completedSections || {}),
+    [completedSections]
+  );
+
+  const statusById = useMemo(() => {
+    const map = new Map();
+    orderedProgress.statuses.forEach((status) => map.set(status.id, status));
+    return map;
+  }, [orderedProgress]);
+
   const derivedCompleted = useMemo(() => {
     if (completedSections && typeof completedSections === 'object') {
-      return STEPS_CONFIG.filter((step) => step.keys.every((key) => completedSections[key] === true)).length;
+      return orderedProgress.consecutiveDone;
     }
     if (typeof completedSteps === 'number' && !Number.isNaN(completedSteps)) {
       return Math.min(Math.max(completedSteps, 0), STEPS_CONFIG.length);
     }
     return Math.min(Math.floor(safePercentage / 20), STEPS_CONFIG.length);
-  }, [completedSections, completedSteps, safePercentage]);
+  }, [completedSections, completedSteps, orderedProgress.consecutiveDone, safePercentage]);
+
+  const resolvedNextStep = useMemo(() => {
+    if (completedSections && typeof completedSections === 'object') {
+      return orderedProgress.nextStep;
+    }
+    return nextStep || derivedCompleted + 1;
+  }, [completedSections, orderedProgress.nextStep, nextStep, derivedCompleted]);
 
   const isStepCompleted = useCallback(
-    (step) => {
-      if (completedSections && typeof completedSections === 'object') {
-        return step.keys.every((key) => completedSections[key] === true);
-      }
-      return safePercentage >= step.id * 20;
-    },
-    [completedSections, safePercentage]
+    (step) => Boolean(statusById.get(step.id)?.progressDone),
+    [statusById]
   );
 
   const handleContinue = useCallback(() => {
@@ -94,23 +108,30 @@ const OnboardingPrompt = ({
       onContinue();
       return;
     }
-    if (nextStep) {
+    if (resolvedNextStep) {
       navigate('/onboarding');
-      setTimeout(() => setStep(nextStep), 100);
+      setTimeout(() => setStep(resolvedNextStep), 100);
     } else {
       navigate('/dashboard');
     }
-  }, [onContinue, navigate, nextStep, setStep]);
+  }, [onContinue, navigate, resolvedNextStep, setStep]);
 
   const handleStepClick = useCallback((stepId) => {
+    const status = statusById.get(stepId);
+    const canOpen = Boolean(
+      status?.progressDone
+      || status?.isNext
+      || stepId === resolvedNextStep
+    );
+    if (!canOpen) return;
     navigate('/onboarding');
     setTimeout(() => setStep(stepId), 100);
-  }, [navigate, setStep]);
+  }, [navigate, setStep, statusById, resolvedNextStep]);
 
-  const isComplete = derivedCompleted === STEPS_CONFIG.length;
+  const isComplete = derivedCompleted === STEPS_CONFIG.length || orderedProgress.isComplete;
   const remainingSteps = STEPS_CONFIG.length - derivedCompleted;
   const continueLabel = remainingSteps === 1 ? 'Complete final step' : 'Continue setup';
-  const nextStepConfig = STEPS_CONFIG.find((step) => step.id === nextStep) || STEPS_CONFIG[derivedCompleted] || null;
+  const nextStepConfig = STEPS_CONFIG.find((step) => step.id === resolvedNextStep) || STEPS_CONFIG[derivedCompleted] || null;
   const nextHeading = nextStepConfig
     ? `${derivedCompleted === 0 ? 'Start with' : 'Continue with'} ${nextStepConfig.title}`
     : 'Finish the remaining sections';
@@ -186,7 +207,8 @@ const OnboardingPrompt = ({
       <ol className="mt-8 hidden min-[900px]:grid min-[900px]:grid-cols-5" aria-label="Profile setup progress">
         {STEPS_CONFIG.map((step, index) => {
           const completed = isStepCompleted(step);
-          const current = nextStep === step.id && !completed;
+          const current = resolvedNextStep === step.id && !completed;
+          const canOpen = completed || current;
           return (
             <li key={step.id} className="relative flex">
               {index < STEPS_CONFIG.length - 1 && (
@@ -197,7 +219,11 @@ const OnboardingPrompt = ({
               )}
               <button
                 type="button"
-                className="relative z-10 flex w-full cursor-pointer flex-col items-center gap-2 px-1 text-center focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+                disabled={!canOpen}
+                aria-disabled={!canOpen}
+                className={`relative z-10 flex w-full flex-col items-center gap-2 px-1 text-center focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] ${
+                  canOpen ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+                }`}
                 onClick={() => handleStepClick(step.id)}
               >
                 <span
@@ -223,16 +249,23 @@ const OnboardingPrompt = ({
       <ul className="mt-8 grid grid-cols-1 gap-3 md:grid-cols-2">
         {STEPS_CONFIG.map((step) => {
           const completed = isStepCompleted(step);
-          const current = nextStep === step.id && !completed;
+          const current = resolvedNextStep === step.id && !completed;
+          const canOpen = completed || current;
           const Icon = step.icon;
           return (
             <li key={step.id}>
               <button
                 type="button"
-                className={`flex w-full cursor-pointer items-center gap-3 rounded-sm border p-4 text-left focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] ${
+                disabled={!canOpen}
+                aria-disabled={!canOpen}
+                className={`flex w-full items-center gap-3 rounded-sm border p-4 text-left focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] ${
+                  canOpen ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+                } ${
                   current
                     ? 'border-border-brand bg-bg-brand-subtle'
-                    : 'border-border-default bg-bg-elevated hover:bg-bg-secondary'
+                    : canOpen
+                      ? 'border-border-default bg-bg-elevated hover:bg-bg-secondary'
+                      : 'border-border-default bg-bg-elevated'
                 }`}
                 aria-current={current ? 'step' : undefined}
                 onClick={() => handleStepClick(step.id)}
@@ -266,6 +299,7 @@ OnboardingPrompt.propTypes = {
     basicInfo: PropTypes.bool,
     workHistory: PropTypes.bool,
     availability: PropTypes.bool,
+    references: PropTypes.bool,
     certifications: PropTypes.bool,
     healthInformation: PropTypes.bool,
   }),

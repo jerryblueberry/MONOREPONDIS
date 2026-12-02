@@ -5,7 +5,7 @@ import {
   SettingsToggle,
 } from '../../../components/ClientComponents/ClientSettings/SettingsPrimitives';
 import { Button } from '../../../components/ui/button/button';
-import { TextField } from '../../../components/ui/fields/TextField';
+import { TimeField } from '../../../components/ui/fields/TimeField';
 import {
   NeedsOnboardingState,
   isNoProfileError,
@@ -191,19 +191,19 @@ const NotificationSettings = () => {
               onChange={(value) => setQuiet({ enabled: value })}
             />
             <div className="grid grid-cols-1 gap-4 py-4 sm:grid-cols-2">
-              <TextField
+              <TimeField
+                id="client-quiet-start"
                 label="Starts"
-                type="time"
                 value={draft.quietHours?.start || '21:00'}
                 disabled={isUpdating || !draft.quietHours?.enabled}
-                onChange={(event) => setQuiet({ start: event.target.value })}
+                onChange={(nextTime) => setQuiet({ start: nextTime })}
               />
-              <TextField
+              <TimeField
+                id="client-quiet-end"
                 label="Ends"
-                type="time"
                 value={draft.quietHours?.end || '07:00'}
                 disabled={isUpdating || !draft.quietHours?.enabled}
-                onChange={(event) => setQuiet({ end: event.target.value })}
+                onChange={(nextTime) => setQuiet({ end: nextTime })}
               />
             </div>
           </SettingsCard>

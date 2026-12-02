@@ -45,13 +45,12 @@ const CertDocumentsField = ({
     event.target.value = '';
     if (!files.length) return;
 
-    const remaining = maxFiles - documents.length;
-    if (remaining <= 0) {
+    if (files.length > maxFiles) {
       setLocalError(`You can upload up to ${maxFiles} documents`);
       return;
     }
 
-    const accepted = files.slice(0, remaining).filter((file) => {
+    const accepted = files.slice(0, maxFiles).filter((file) => {
       if (!ALLOWED.includes(file.type)) return false;
       if (file.size > MAX_BYTES) return false;
       return true;
@@ -69,7 +68,11 @@ const CertDocumentsField = ({
       for (const file of accepted) {
         uploaded.push(await uploadCertDocument(file, folder));
       }
-      onChange?.([...documents, ...uploaded].slice(0, maxFiles));
+      // Replace a single existing file on re-upload so preview does not keep a 404 URL
+      const next = (documents.length === 1 && uploaded.length === 1)
+        ? uploaded
+        : [...uploaded, ...documents].slice(0, maxFiles);
+      onChange?.(next);
     } catch (err) {
       setLocalError(err?.message || 'Upload failed. Try again.');
     } finally {
@@ -78,7 +81,7 @@ const CertDocumentsField = ({
   };
 
   const showError = localError || error;
-  const canUpload = documents.length < maxFiles && !disabled && !uploading;
+  const canUpload = !disabled && !uploading;
 
   return (
     <section className="flex flex-col gap-3">
@@ -102,7 +105,19 @@ const CertDocumentsField = ({
           const name = doc.fileName || doc.name || 'Document';
           const pdf = isPdfDocument(doc);
           const image = isImageDocument(doc);
-          const previewSrc = image ? (doc.thumbUrl || doc.url) : null;
+          let previewSrc = doc.thumbUrl || null;
+          if (!previewSrc && image && doc.url) previewSrc = doc.url;
+          if (
+            !previewSrc
+            && pdf
+            && typeof doc.url === 'string'
+            && doc.url.includes('/upload/')
+          ) {
+            previewSrc = doc.url.replace(
+              '/upload/',
+              '/upload/f_jpg,pg_1,c_fill,w_240,h_240,q_auto/',
+            );
+          }
 
           return (
             <li
@@ -114,9 +129,16 @@ const CertDocumentsField = ({
                   src={previewSrc}
                   alt={name}
                   className="h-full w-full object-cover"
+                  onError={(event) => {
+                    event.currentTarget.style.display = 'none'
+                    const fallback = event.currentTarget.nextElementSibling
+                    if (fallback) fallback.classList.remove('hidden')
+                  }}
                 />
-              ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center">
+              ) : null}
+              <div
+                className={`flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center ${previewSrc ? 'hidden' : ''}`}
+              >
                   <FileText
                     className={`h-6 w-6 ${pdf ? 'text-fg-error' : 'text-fg-secondary'}`}
                     aria-hidden="true"
@@ -124,8 +146,7 @@ const CertDocumentsField = ({
                   <span className="line-clamp-2 w-full text-body-sm leading-tight text-fg-secondary">
                     {name}
                   </span>
-                </div>
-              )}
+              </div>
 
               <div className="absolute inset-0 flex items-center justify-center gap-1.5 bg-bg-overlay opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
                 <button

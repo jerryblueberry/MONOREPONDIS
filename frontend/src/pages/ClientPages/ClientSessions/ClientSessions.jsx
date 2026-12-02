@@ -25,6 +25,7 @@ import ComplianceChecklist from '../../../components/careRecord/ComplianceCheckl
 import DrawerSection from '../../../components/careRecord/DrawerSection';
 import ViewModeToggle from '../../../components/careRecord/ViewModeToggle';
 import SessionCalendar from '../../../components/careRecord/SessionCalendar';
+import SessionCareSteps from '../../../components/careRecord/SessionCareSteps';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../components/ui/button/button';
 import { FormDialog, FormDrawer } from '../../../components/ui/dialog';
@@ -38,6 +39,7 @@ import {
   TableHeader,
   TableRow,
 } from '../../../components/ui/table';
+import { cn } from '../../../lib/cn';
 import api from '../../../api/axios';
 import { downloadBlob, downloadTimesheetCsv, monthDateBounds } from '../../../utils/exportCsv';
 import {
@@ -57,53 +59,6 @@ const CLIENT_STATUS_OPTIONS = STATUS_FILTER_OPTIONS.filter(
   (option) => !['draft', 'returned', 'rejected'].includes(option.value),
 );
 
-function buildSessionTimeline(row) {
-  const hasLockedNote = Boolean(
-    row.compliance?.hasLockedNote
-    || (Array.isArray(row.progressNotes)
-      && row.progressNotes.some((n) =>
-        ['submitted', 'reviewed', 'approved'].includes(n.status),
-      )),
-  );
-  const acknowledged = Boolean(row.participantAcknowledgement?.signedAt);
-  const openCorrection = (row.progressNotes || []).some((n) =>
-    (n.correctionRequests || []).some((c) => c.status === 'open'),
-  );
-  const history = Array.isArray(row.statusHistory) ? row.statusHistory : [];
-
-  return [
-    {
-      key: 'session',
-      label: formatStatusLabel(row.status),
-      done: true,
-      detail: row.clockIn ? dayjs(row.clockIn).format('D MMM YYYY') : null,
-    },
-    {
-      key: 'note',
-      label: hasLockedNote ? 'Note on file' : 'Note pending',
-      done: hasLockedNote,
-    },
-    {
-      key: 'ack',
-      label: acknowledged ? 'Acknowledged' : 'Ack pending',
-      done: acknowledged,
-    },
-    {
-      key: 'correction',
-      label: openCorrection ? 'Correction open' : 'No correction',
-      done: !openCorrection,
-      soft: !openCorrection,
-    },
-    ...history.slice(-3).map((h, idx) => ({
-      key: `hist-${idx}`,
-      label: `${h.from} → ${h.to}`,
-      done: true,
-      detail: h.at ? dayjs(h.at).format('D MMM') : null,
-      soft: true,
-    })),
-  ];
-}
-
 /**
  * Client read-only view of support sessions (submitted+ timesheets)
  * and linked progress notes. Shell + table chrome match UX_UI.md.
@@ -112,14 +67,7 @@ const ClientSessions = () => {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const layout = params.get('layout') === 'calendar' ? 'calendar' : 'list';
-  const [showFiltersPanel, setShowFiltersPanel] = useState(() =>
-    Boolean(
-      params.get('status') ||
-      params.get('workType') ||
-      params.get('startDate') ||
-      params.get('endDate'),
-    ),
-  );
+  const [showFiltersPanel, setShowFiltersPanel] = useState(true);
   const [selected, setSelected] = useState(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [sessionDetail, setSessionDetail] = useState(null);
@@ -473,7 +421,7 @@ const ClientSessions = () => {
                 <div className="min-w-0">
                   <h1 className="text-display-xs font-semibold text-fg-primary">Sessions</h1>
                   <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary sm:mt-2">
-                    Read-only history of support sessions and progress notes shared for your care.
+                    Support sessions shared for your care — notes, acknowledgement, and corrections in one place.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -487,14 +435,14 @@ const ClientSessions = () => {
                   <Button
                     type="button"
                     variant="secondary"
-                    size="lg"
-                    className="cursor-pointer"
+                    size="md"
+                    className="h-10 cursor-pointer lg:hidden"
                     aria-expanded={showFiltersPanel}
                     aria-controls="client-session-filters"
+                    leadingIcon={<ListFilter aria-hidden="true" />}
                     onClick={() => setShowFiltersPanel((prev) => !prev)}
                   >
-                    <ListFilter className="h-4 w-4" aria-hidden="true" />
-                    {showFiltersPanel ? 'Hide filters' : 'Show filters'}
+                    Filters
                     {activeFiltersCount > 0 ? (
                       <Badge variant="brand" size="lg" className="ml-0.5 tabular-nums">
                         {activeFiltersCount}
@@ -504,8 +452,8 @@ const ClientSessions = () => {
                   <Button
                     type="button"
                     variant="secondary"
-                    size="lg"
-                    className="cursor-pointer"
+                    size="md"
+                    className="h-10 cursor-pointer"
                     leadingIcon={<RefreshCw className={isFetching ? 'animate-spin' : undefined} aria-hidden="true" />}
                     onClick={() => refetch()}
                     disabled={isFetching}
@@ -515,30 +463,37 @@ const ClientSessions = () => {
                   <Button
                     type="button"
                     variant="secondary"
-                    size="lg"
-                    className="cursor-pointer"
+                    size="md"
+                    className="h-10 cursor-pointer"
                     leadingIcon={<Download aria-hidden="true" />}
                     onClick={handleExport}
                   >
-                    Export CSV
+                    Export
                   </Button>
                   <Button
                     type="button"
                     variant="tertiary"
-                    size="lg"
-                    className="cursor-pointer"
+                    size="md"
+                    className="h-10 cursor-pointer"
                     onClick={handleEvidenceExport}
                   >
-                    Evidence pack
+                    Evidence
                   </Button>
                 </div>
               </header>
 
-              <div className="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-4">
-                {summaryCards.map((card) => (
+              <div
+                className="mb-4 grid grid-cols-2 overflow-hidden rounded-sm border border-border-default bg-bg-elevated sm:grid-cols-4 sm:divide-x sm:divide-border-default"
+                aria-label="Session summary"
+              >
+                {summaryCards.map((card, index) => (
                   <article
                     key={card.label}
-                    className="rounded-sm border border-border-default bg-bg-elevated px-4 py-3"
+                    className={cn(
+                      'px-4 py-3',
+                      index >= 2 ? 'border-t border-border-default sm:border-t-0' : null,
+                      index % 2 === 1 ? 'border-l border-border-default sm:border-l-0' : null,
+                    )}
                   >
                     <p className="text-body-sm text-fg-secondary">{card.label}</p>
                     <p className="mt-1 text-body-md font-medium tabular-nums text-fg-primary">
@@ -548,96 +503,88 @@ const ClientSessions = () => {
                 ))}
               </div>
 
-              {showFiltersPanel ? (
-                <section
-                  id="client-session-filters"
-                  className="mb-4 rounded-sm border border-border-default bg-bg-elevated p-3 sm:mb-5 sm:p-4"
-                  aria-label="Session filters"
-                >
-                  <div className="mb-3 flex items-center justify-between gap-3 sm:mb-4">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <ListFilter className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
-                      <p className="text-body-md font-semibold text-fg-primary">Filters</p>
-                      {activeFiltersCount > 0 ? (
-                        <Badge variant="brand" size="lg" className="tabular-nums">
-                          {activeFiltersCount} active
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <Button
-                      type="button"
-                      variant="tertiary"
-                      size="sm"
-                      className="cursor-pointer shrink-0"
-                      onClick={() => setShowFiltersPanel(false)}
-                    >
-                      Hide
-                    </Button>
+              <section
+                id="client-session-filters"
+                className={cn(
+                  'mb-4 rounded-sm border border-border-default bg-bg-elevated p-3 sm:mb-5 sm:p-4',
+                  showFiltersPanel ? 'block' : 'hidden lg:block',
+                )}
+                aria-label="Session filters"
+              >
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <ListFilter className="h-4 w-4 shrink-0 text-fg-secondary" aria-hidden="true" />
+                    <p className="text-body-md font-semibold text-fg-primary">Filters</p>
+                    {activeFiltersCount > 0 ? (
+                      <Badge variant="brand" size="lg" className="tabular-nums">
+                        {activeFiltersCount} active
+                      </Badge>
+                    ) : null}
                   </div>
-
-                  <form
-                    className="flex flex-wrap items-end gap-3"
-                    onSubmit={(event) => event.preventDefault()}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    className="h-10 cursor-pointer shrink-0"
+                    onClick={clearFilters}
+                    disabled={activeFiltersCount === 0}
                   >
-                    <div className="min-w-[10rem] flex-1 basis-[10rem] sm:max-w-[12rem]">
-                      <span className="mb-1.5 block text-body-sm font-medium text-fg-secondary">Status</span>
-                      <FilterSelect
-                        label="Status"
-                        value={params.get('status') || ''}
-                        onChange={(value) => setFilter('status', value)}
-                      >
-                        <option value="">All statuses</option>
-                        {CLIENT_STATUS_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </FilterSelect>
-                    </div>
-                    <div className="min-w-[10rem] flex-1 basis-[10rem] sm:max-w-[12rem]">
-                      <span className="mb-1.5 block text-body-sm font-medium text-fg-secondary">Work type</span>
-                      <FilterSelect
-                        label="Work type"
-                        value={params.get('workType') || ''}
-                        onChange={(value) => setFilter('workType', value)}
-                      >
-                        <option value="">All work types</option>
-                        {WORK_TYPE_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </FilterSelect>
-                    </div>
-                    <div className="min-w-[12rem] flex-1 basis-[12rem] sm:max-w-[14rem]">
-                      <span className="mb-1.5 block text-body-sm font-medium text-fg-secondary">From date</span>
-                      <DateField
-                        size="md"
-                        value={parseFilterDateFromApi(params.get('startDate'))}
-                        onChange={(date) => setFilter('startDate', formatFilterDateForApi(date))}
-                      />
-                    </div>
-                    <div className="min-w-[12rem] flex-1 basis-[12rem] sm:max-w-[14rem]">
-                      <span className="mb-1.5 block text-body-sm font-medium text-fg-secondary">To date</span>
-                      <DateField
-                        size="md"
-                        value={parseFilterDateFromApi(params.get('endDate'))}
-                        onChange={(date) => setFilter('endDate', formatFilterDateForApi(date))}
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="md"
-                      className="h-10 cursor-pointer shrink-0"
-                      onClick={clearFilters}
-                      disabled={activeFiltersCount === 0}
+                    Reset
+                  </Button>
+                </div>
+
+                <form
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+                  onSubmit={(event) => event.preventDefault()}
+                >
+                  <div className="min-w-0">
+                    <span className="mb-1.5 block text-body-sm font-medium text-fg-primary">Status</span>
+                    <FilterSelect
+                      label="Status"
+                      value={params.get('status') || ''}
+                      onChange={(value) => setFilter('status', value)}
                     >
-                      Reset filters
-                    </Button>
-                  </form>
-                </section>
-              ) : null}
+                      <option value="">All statuses</option>
+                      {CLIENT_STATUS_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </FilterSelect>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-1.5 block text-body-sm font-medium text-fg-primary">Work type</span>
+                    <FilterSelect
+                      label="Work type"
+                      value={params.get('workType') || ''}
+                      onChange={(value) => setFilter('workType', value)}
+                    >
+                      <option value="">All work types</option>
+                      {WORK_TYPE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </FilterSelect>
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-1.5 block text-body-sm font-medium text-fg-primary">From</span>
+                    <DateField
+                      size="md"
+                      value={parseFilterDateFromApi(params.get('startDate'))}
+                      onChange={(date) => setFilter('startDate', formatFilterDateForApi(date))}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="mb-1.5 block text-body-sm font-medium text-fg-primary">To</span>
+                    <DateField
+                      size="md"
+                      value={parseFilterDateFromApi(params.get('endDate'))}
+                      onChange={(date) => setFilter('endDate', formatFilterDateForApi(date))}
+                    />
+                  </div>
+                </form>
+              </section>
             </div>
 
             {isError ? (
@@ -675,7 +622,7 @@ const ClientSessions = () => {
                 aria-label="Your sessions"
                 aria-busy={isFetching}
                 containerClassName="min-h-0 flex-1"
-                className="min-w-[56rem]"
+                className="min-w-[58rem]"
                 footer={(
                   <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
                     <label className="flex items-center gap-2 text-body-sm text-fg-secondary">
@@ -724,8 +671,9 @@ const ClientSessions = () => {
                   <TableRow>
                     <TableHead>Date & time</TableHead>
                     <TableHead>Support worker</TableHead>
-                    <TableHead>Work type</TableHead>
+                    <TableHead>Type</TableHead>
                     <TableHead>Hours</TableHead>
+                    <TableHead>Care progress</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -733,7 +681,7 @@ const ClientSessions = () => {
                 <TableBody>
                   {isLoading ? (
                     <TableRow>
-                      <TableCell colSpan={6} className={cellRule}>
+                      <TableCell colSpan={7} className={cellRule}>
                         <div className="flex items-center justify-center gap-2 py-10 text-body-sm text-fg-secondary">
                           <Loader2 className="h-4 w-4 animate-spin text-fg-brand" aria-hidden="true" />
                           Loading sessions…
@@ -742,7 +690,7 @@ const ClientSessions = () => {
                     </TableRow>
                   ) : rows.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={6} className={cellRule}>
+                      <TableCell colSpan={7} className={cellRule}>
                         <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
                           <p className="text-body-md font-medium text-fg-primary">No sessions yet</p>
                           <p className="max-w-md text-body-sm text-fg-secondary">
@@ -755,11 +703,10 @@ const ClientSessions = () => {
                     rows.map((row) => {
                       const work = getWorkTypeInfo(row.workType);
                       const acknowledged = Boolean(row.participantAcknowledgement?.signedAt);
-                      const timeline = buildSessionTimeline(row);
                       return (
                         <TableRow key={row._id}>
-                          <TableCell className={cellRule}>
-                            <div className="flex flex-col">
+                          <TableCell className={cn(cellRule, 'align-middle')}>
+                            <div className="flex flex-col whitespace-nowrap">
                               <span className="text-body-md text-fg-primary">
                                 {row.clockIn ? dayjs(row.clockIn).format('D MMM YYYY') : '—'}
                               </span>
@@ -767,67 +714,33 @@ const ClientSessions = () => {
                                 {row.clockIn ? dayjs(row.clockIn).format('h:mm A') : ''}
                                 {row.clockOut ? ` – ${dayjs(row.clockOut).format('h:mm A')}` : ''}
                               </span>
-                              <ol
-                                className="mt-2 flex flex-wrap items-center gap-1.5"
-                                aria-label="Session timeline"
-                              >
-                                {timeline.filter((step) => !step.soft || step.key === 'correction').map((step, index, list) => (
-                                  <li key={step.key} className="flex items-center gap-1.5">
-                                    {step.key === 'session' ? (
-                                      <StatusChip status={row.status} />
-                                    ) : (
-                                      <Badge
-                                        variant={step.done ? (step.key === 'correction' && step.label === 'Correction open' ? 'warning' : 'success') : 'gray'}
-                                        size="lg"
-                                      >
-                                        {step.label}
-                                      </Badge>
-                                    )}
-                                    {index < list.length - 1 ? (
-                                      <span className="text-fg-quaternary" aria-hidden="true">→</span>
-                                    ) : null}
-                                  </li>
-                                ))}
-                              </ol>
                             </div>
                           </TableCell>
-                          <TableCell className={`${cellRule} text-body-md text-fg-primary`}>
+                          <TableCell className={cn(cellRule, 'align-middle text-body-md font-medium text-fg-primary')}>
                             {formatPersonName(row.workerId) || '—'}
                           </TableCell>
-                          <TableCell className={cellRule}>
+                          <TableCell className={cn(cellRule, 'align-middle')}>
                             <Badge variant={work?.variant || 'brand'} size="lg">
                               {work?.label || row.workType}
                             </Badge>
                           </TableCell>
-                          <TableCell className={`${cellRule} text-body-md tabular-nums text-fg-primary`}>
+                          <TableCell className={cn(cellRule, 'align-middle text-body-md tabular-nums text-fg-primary')}>
                             {Number(row.totalHours || 0).toFixed(1)}
                           </TableCell>
-                          <TableCell className={cellRule}>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant={getStatusBadgeVariant(row.status)} size="lg">
-                                {formatStatusLabel(row.status)}
-                              </Badge>
-                              {acknowledged ? (
-                                <Badge variant="success" size="lg">Acknowledged</Badge>
-                              ) : null}
-                            </div>
+                          <TableCell className={cn(cellRule, 'align-middle')}>
+                            <SessionCareSteps row={row} />
                           </TableCell>
-                          <TableCell className={`${cellRule} text-right`}>
-                            <div className="flex flex-wrap justify-end gap-2">
-                              <Button
-                                type="button"
-                                variant="tertiary"
-                                size="sm"
-                                className="cursor-pointer"
-                                leadingIcon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
-                                onClick={() => setSessionDetail(row)}
-                              >
-                                Details
-                              </Button>
+                          <TableCell className={cn(cellRule, 'align-middle')}>
+                            <Badge variant={getStatusBadgeVariant(row.status)} size="lg">
+                              {formatStatusLabel(row.status)}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className={cn(cellRule, 'align-middle text-right')}>
+                            <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
                               {!acknowledged ? (
                                 <Button
                                   type="button"
-                                  variant="secondary"
+                                  variant="primary"
                                   size="sm"
                                   className="cursor-pointer"
                                   onClick={() => startAck(row)}
@@ -846,7 +759,17 @@ const ClientSessions = () => {
                                   setNotesOpen(true);
                                 }}
                               >
-                                Progress notes
+                                Notes
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="tertiary"
+                                size="sm"
+                                className="cursor-pointer"
+                                leadingIcon={<Eye className="h-3.5 w-3.5" aria-hidden="true" />}
+                                onClick={() => setSessionDetail(row)}
+                              >
+                                Details
                               </Button>
                             </div>
                           </TableCell>
@@ -1035,71 +958,14 @@ const ClientSessions = () => {
         )}
       >
         {sessionDetail ? (
-          <div className="flex flex-col gap-6">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusChip status={sessionDetail.status} />
-              <Badge variant={getWorkTypeInfo(sessionDetail.workType).variant} size="lg">
-                {getWorkTypeInfo(sessionDetail.workType).label}
-              </Badge>
-              {sessionDetail.participantAcknowledgement?.signedAt ? (
-                <Badge variant="success" size="lg">Acknowledged</Badge>
-              ) : (
-                <Badge variant="warning" size="lg">Ack pending</Badge>
-              )}
-            </div>
-
-            <DrawerSection title="Care record" hint="What still needs to happen for this session.">
-              <ComplianceChecklist
-                compliance={
-                  sessionDetail.compliance || {
-                    hasAck: Boolean(sessionDetail.participantAcknowledgement?.signedAt),
-                    hasLockedNote: Boolean(
-                      sessionDetail.compliance?.hasLockedNote
-                      || (sessionDetail.progressNotes || []).some((n) =>
-                        ['submitted', 'reviewed', 'approved'].includes(n.status),
-                      ),
-                    ),
-                    canApprove: false,
-                    blockers: [],
-                    warnings: [],
-                  }
-                }
-              />
-            </DrawerSection>
-
-            <DrawerSection title="Session">
-              <RecordRows
-                compact
-                rows={[
-                  ['Support worker', formatPersonName(sessionDetail.workerId) || '—'],
-                  [
-                    'When',
-                    sessionDetail.clockIn
-                      ? `${dayjs(sessionDetail.clockIn).format('D MMM YYYY, h:mm A')}${
-                        sessionDetail.clockOut
-                          ? ` – ${dayjs(sessionDetail.clockOut).format('h:mm A')}`
-                          : ''
-                      }`
-                      : '—',
-                  ],
-                  ['Hours', Number(sessionDetail.totalHours || 0).toFixed(1)],
-                  sessionDetail.location?.address
-                    ? ['Location', sessionDetail.location.address]
-                    : null,
-                  sessionDetail.participantAcknowledgement?.signedAt
-                    ? [
-                      'Acknowledged',
-                      `${dayjs(sessionDetail.participantAcknowledgement.signedAt).format('D MMM YYYY, h:mm A')}${
-                        sessionDetail.participantAcknowledgement.method
-                          ? ` · ${sessionDetail.participantAcknowledgement.method}`
-                          : ''
-                      }`,
-                    ]
-                    : ['Acknowledged', 'Not yet'],
-                ]}
-              />
-            </DrawerSection>
-          </div>
+          <ClientSessionDetailBody
+            session={sessionDetail}
+            onOpenNotes={() => {
+              setSelected(sessionDetail);
+              setNotesOpen(true);
+              setSessionDetail(null);
+            }}
+          />
         ) : null}
       </FormDrawer>
 
@@ -1115,6 +981,287 @@ const ClientSessions = () => {
     </>
   );
 };
+
+const ACK_METHOD_LABELS = {
+  typed: 'Typed name',
+  drawn: 'Drawn signature',
+  otp: 'One-time code',
+};
+
+const NOTE_STATUS_LABELS = {
+  draft: 'Draft',
+  submitted: 'Submitted',
+  reviewed: 'Reviewed',
+  approved: 'Approved',
+  archived: 'Archived',
+};
+
+function formatBreakDuration(minutes) {
+  const value = Number(minutes) || 0;
+  if (value < 60) return `${value} min`;
+  const hours = Math.floor(value / 60);
+  const mins = value % 60;
+  return mins ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
+function ClientSessionDetailBody({ session, onOpenNotes }) {
+  const acknowledged = Boolean(session.participantAcknowledgement?.signedAt);
+  const ack = session.participantAcknowledgement;
+  const notes = Array.isArray(session.progressNotes) ? session.progressNotes : [];
+  const openCorrections = notes.flatMap((note) =>
+    (note.correctionRequests || [])
+      .filter((request) => request.status === 'open')
+      .map((request) => ({
+        noteId: note._id,
+        noteTitle: note.title || note.category || 'Progress note',
+        reason: request.reason || request.note || 'Correction requested',
+        requestedAt: request.requestedAt || request.createdAt,
+      })),
+  );
+  const history = Array.isArray(session.statusHistory) ? session.statusHistory.slice(-5).reverse() : [];
+  const breaks = Array.isArray(session.breaks) ? session.breaks : [];
+  const compliance = session.compliance || {
+    hasAck: acknowledged,
+    hasLockedNote: notes.some((n) => ['submitted', 'reviewed', 'approved'].includes(n.status)),
+    canApprove: false,
+    blockers: [],
+    warnings: [],
+  };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusChip status={session.status} />
+        <Badge variant={getWorkTypeInfo(session.workType).variant} size="lg">
+          {getWorkTypeInfo(session.workType).label}
+        </Badge>
+        {acknowledged ? (
+          <Badge variant="success" size="lg">Acknowledged</Badge>
+        ) : (
+          <Badge variant="warning" size="lg">Acknowledge pending</Badge>
+        )}
+        {openCorrections.length > 0 ? (
+          <Badge variant="warning" size="lg">
+            {openCorrections.length} correction{openCorrections.length === 1 ? '' : 's'}
+          </Badge>
+        ) : null}
+      </div>
+
+      <DrawerSection
+        title="Care record readiness"
+        hint="What must be complete for this session to stay compliant on your care record."
+      >
+        <SessionCareSteps row={session} variant="detail" className="mb-4 max-w-md" />
+        <ComplianceChecklist audience="client" compliance={compliance} />
+      </DrawerSection>
+
+      <DrawerSection title="Session">
+        <RecordRows
+          compact
+          rows={[
+            ['Support worker', formatPersonName(session.workerId) || '—'],
+            [
+              'When',
+              session.clockIn
+                ? `${dayjs(session.clockIn).format('D MMM YYYY, h:mm A')}${
+                  session.clockOut
+                    ? ` – ${dayjs(session.clockOut).format('h:mm A')}`
+                    : ''
+                }`
+                : '—',
+            ],
+            ['Hours', Number(session.totalHours || 0).toFixed(1)],
+            session.supportCategory ? ['Support category', session.supportCategory] : null,
+            session.supportItemCode ? ['Support item', session.supportItemCode] : null,
+            session.ndisNumber ? ['NDIS number', session.ndisNumber] : null,
+            session.location?.address ? ['Location', session.location.address] : null,
+            session.jobId
+              ? ['Linked job', typeof session.jobId === 'object' && session.jobId?.title
+                ? session.jobId.title
+                : 'Linked to a support job']
+              : null,
+          ]}
+        />
+      </DrawerSection>
+
+      {breaks.length > 0 ? (
+        <DrawerSection title="Breaks" hint="Recorded pauses during this session.">
+          <ul className="divide-y divide-border-default rounded-sm border border-border-default">
+            {breaks.map((entry, index) => (
+              <li
+                key={`${entry.startTime || 'break'}-${index}`}
+                className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="text-body-sm font-medium text-fg-primary">
+                    {entry.startTime ? dayjs(entry.startTime).format('h:mm A') : '—'}
+                    {entry.endTime ? ` – ${dayjs(entry.endTime).format('h:mm A')}` : ''}
+                  </p>
+                  {entry.reason ? (
+                    <p className="text-body-sm text-fg-secondary">{entry.reason}</p>
+                  ) : null}
+                </div>
+                <p className="text-body-sm tabular-nums text-fg-secondary">
+                  {formatBreakDuration(entry.duration)}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </DrawerSection>
+      ) : null}
+
+      <DrawerSection
+        title="Acknowledgement"
+        hint="Who signed, how, and when — kept as care-record evidence."
+      >
+        {acknowledged && ack ? (
+          <RecordRows
+            compact
+            rows={[
+              ['Signed by', ack.signerName || '—'],
+              ['Role', ack.signedByRole ? String(ack.signedByRole).replace(/_/g, ' ') : 'Participant'],
+              [
+                'Method',
+                ACK_METHOD_LABELS[ack.signatureMethod || ack.method]
+                  || ack.signatureMethod
+                  || ack.method
+                  || '—',
+              ],
+              [
+                'Signed at',
+                dayjs(ack.signedAt).format('D MMM YYYY, h:mm A'),
+              ],
+            ]}
+          />
+        ) : (
+          <p className="rounded-sm border border-border-warning bg-bg-warning-subtle px-3 py-2.5 text-body-sm text-fg-primary">
+            This session still needs your acknowledgement to complete the care record.
+          </p>
+        )}
+      </DrawerSection>
+
+      <DrawerSection
+        title="Progress notes"
+        hint="Notes your worker shared for this session."
+        actions={(
+          <Button
+            type="button"
+            variant="tertiary"
+            size="sm"
+            className="cursor-pointer"
+            onClick={onOpenNotes}
+          >
+            Open notes
+          </Button>
+        )}
+      >
+        {notes.length === 0 ? (
+          <p className="text-body-sm text-fg-secondary">
+            No shared progress notes yet for this session.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border-default rounded-sm border border-border-default">
+            {notes.map((note) => {
+              const openCount = (note.correctionRequests || []).filter((c) => c.status === 'open').length;
+              return (
+                <li key={note._id} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-body-sm font-medium text-fg-primary">
+                      {note.title || note.category || 'Progress note'}
+                    </p>
+                    <p className="text-body-sm text-fg-secondary">
+                      {note.submittedAt
+                        ? `Submitted ${dayjs(note.submittedAt).format('D MMM YYYY, h:mm A')}`
+                        : 'Awaiting submission time'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant="gray" size="lg" fill="outline">
+                      {NOTE_STATUS_LABELS[note.status] || note.status || 'Note'}
+                    </Badge>
+                    {openCount > 0 ? (
+                      <Badge variant="warning" size="lg">
+                        {openCount} open
+                      </Badge>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </DrawerSection>
+
+      {openCorrections.length > 0 ? (
+        <DrawerSection
+          title="Open corrections"
+          hint="Items waiting on a note update before this record is clear."
+        >
+          <ul className="space-y-2">
+            {openCorrections.map((item, index) => (
+              <li
+                key={`${item.noteId}-${index}`}
+                className="rounded-sm border border-border-warning bg-bg-warning-subtle px-3 py-2.5"
+              >
+                <p className="text-body-sm font-medium text-fg-primary">{item.noteTitle}</p>
+                <p className="mt-0.5 text-body-sm text-fg-secondary">{item.reason}</p>
+                {item.requestedAt ? (
+                  <p className="mt-1 text-body-sm text-fg-tertiary">
+                    Requested {dayjs(item.requestedAt).format('D MMM YYYY')}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </DrawerSection>
+      ) : null}
+
+      {history.length > 0 ? (
+        <DrawerSection title="Status history" hint="Recent care-record status changes for this session.">
+          <ol className="space-y-2">
+            {history.map((entry, index) => (
+              <li
+                key={`${entry.at || entry.to}-${index}`}
+                className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border-default pb-2 last:border-b-0 last:pb-0"
+              >
+                <p className="text-body-sm text-fg-primary">
+                  <span className="font-medium">{formatStatusLabel(entry.from || '—')}</span>
+                  {' → '}
+                  <span className="font-medium">{formatStatusLabel(entry.to || '—')}</span>
+                  {entry.reason ? (
+                    <span className="text-fg-secondary">{` · ${entry.reason}`}</span>
+                  ) : null}
+                </p>
+                {entry.at ? (
+                  <p className="text-body-sm tabular-nums text-fg-tertiary">
+                    {dayjs(entry.at).format('D MMM YYYY, h:mm A')}
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </DrawerSection>
+      ) : null}
+
+      {session.approvedAt ? (
+        <DrawerSection title="Approval">
+          <RecordRows
+            compact
+            rows={[
+              ['Approved at', dayjs(session.approvedAt).format('D MMM YYYY, h:mm A')],
+              session.approvedBy
+                ? ['Approved by', formatPersonName(session.approvedBy) || 'Admin']
+                : null,
+              session.complianceSnapshot?.policyVersion
+                ? ['Policy version', session.complianceSnapshot.policyVersion]
+                : null,
+            ]}
+          />
+        </DrawerSection>
+      ) : null}
+    </div>
+  );
+}
 
 const FilterSelect = ({ label, value, onChange, children }) => (
   <label className="relative block">

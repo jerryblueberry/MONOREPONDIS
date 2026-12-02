@@ -56,6 +56,14 @@ const timesheetSchema = new mongoose.Schema(
       sparse: true,
     },
 
+    /** Optional link to confirmed roster shift (Phase 3 rostering) */
+    rosterShiftId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'RosterShift',
+      index: true,
+      sparse: true,
+    },
+
     /** NDIS-oriented support classification (claim-ready evidence; not full catalogue yet) */
     supportCategory: {
       type: String,

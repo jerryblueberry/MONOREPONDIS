@@ -1,5 +1,5 @@
 // src/App.jsx
-import { Routes, Route, useNavigate, Navigate } from 'react-router-dom';
+import { Routes, Route, useNavigate, Navigate, useParams } from 'react-router-dom';
 import { useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import PrivateRoute from './components/common/PrivateRoute';
@@ -41,7 +41,6 @@ import CertificationTypes from './pages/AdminPages/CertificationType/Certificati
 //  FOr hte Reference Check 
 import CompleteReferenceCheck from './pages/ReferenceCheck/CompleteReferenceCheck/CompleteReferenceCheck';
 import ReferenceQuestion from './pages/AdminPages/ReferenceQuestonnaire/ReferenceQuestion';
-import AdminReference from './pages/AdminPages/ReferenceSection/AdminReference';
 import WorkerManagementDashboard from './pages/AdminPages/AdminDashboard/WorkerManagementDashboard';
 import TermsandConditions from './pages/TermsandConditions/TermsandConditions';
 import ViewAllTimesheets from './pages/AdminPages/Timesheets/ViewAllTimesheets';
@@ -51,10 +50,26 @@ import CareRecordPolicySettings from './pages/AdminPages/Timesheets/CareRecordPo
 import ProgressNoteTemplates from './pages/AdminPages/ProgressNoteTemplates/ProgressNoteTemplates';
 import AdminGeneralSettings from './pages/AdminPages/AdminSettings/AdminGeneralSettings';
 import AdminSecuritySettings from './pages/AdminPages/AdminSettings/AdminSecuritySettings';
+import PlatformSettings from './pages/AdminPages/AdminSettings/PlatformSettings';
+import ConsentVersions from './pages/AdminPages/AdminSettings/ConsentVersions';
+import ComplianceRequirements from './pages/AdminPages/OpsConsole/ComplianceRequirements';
+import AdminIncidents from './pages/AdminPages/OpsConsole/AdminIncidents';
+import PlatformAudit from './pages/AdminPages/OpsConsole/PlatformAudit';
+import MarketplaceInsights from './pages/AdminPages/OpsConsole/MarketplaceInsights';
+import AdminOperationalQueues from './pages/AdminPages/OpsConsole/AdminOperationalQueues';
+import WorkerComplianceCentre from './pages/AdminPages/OpsConsole/WorkerComplianceCentre';
+import MatchingAssignments from './pages/AdminPages/OpsConsole/MatchingAssignments';
+import MatchingUtilization from './pages/AdminPages/OpsConsole/MatchingUtilization';
+import AdminAvailability from './pages/AdminPages/OpsConsole/AdminAvailability';
+import DocumentVerificationQueue from './pages/AdminPages/OpsConsole/DocumentVerificationQueue';
+import DocumentExpiryCentre from './pages/AdminPages/OpsConsole/DocumentExpiryCentre';
+import RosterCentre from './pages/AdminPages/OpsConsole/RosterCentre';
+import ShiftOffers from './pages/WorkerDasboardPages/ShiftOffers';
+import MyRoster from './pages/WorkerDasboardPages/MyRoster';
+import ClientRoster from './pages/ClientPages/ClientRoster';
 import WorkerTimesheet from './pages/Timesheet/WorkerTimesheet/WorkerTimesheet';
 import ClientSessions from './pages/ClientPages/ClientSessions/ClientSessions';
 import ClientWorkforceRequests from './pages/ClientPages/ClientWorkforce/ClientWorkforceRequests';
-import ClientMessages from './pages/ClientPages/ClientWorkforce/ClientMessages';
 import ClientDocuments from './pages/ClientPages/ClientDocuments/ClientDocuments';
 import ClientEngagement from './pages/ClientPages/ClientAnalytics/ClientEngagement';
 import ClientActivity from './pages/ClientPages/ClientAnalytics/ClientActivity';
@@ -63,7 +78,6 @@ import ClientTeamMembers from './pages/ClientPages/ClientTeam/ClientTeamMembers'
 import ClientTeamInvitations from './pages/ClientPages/ClientTeam/ClientTeamInvitations';
 import ClientTeamPermissions from './pages/ClientPages/ClientTeam/ClientTeamPermissions';
 import AcceptTeamInvite from './pages/ClientPages/ClientTeam/AcceptTeamInvite';
-import WorkerMessages from './pages/WorkerDasboardPages/WorkerMessages';
 import MyProfile from './pages/WorkerDasboardPages/MyProfile';
 import AvailableJobs from './pages/WorkerDasboardPages/AvailableJobs';
 import MySchedule from './pages/WorkerDasboardPages/MySchedule';
@@ -72,6 +86,7 @@ import MyCertifications from './pages/WorkerDasboardPages/MyCertifications';
 import WorkHistory from './pages/WorkerDasboardPages/WorkHistory';
 import Overview from './pages/WorkerDasboardPages/Overview';
 import WorkerNotification from './pages/WorkerNotifications/WorkerNotification';
+import WorkerNotificationSettings from './pages/WorkerDasboardPages/WorkerNotificationSettings';
 import ViewAllDocuments from './pages/AdminPages/CloudinaryDocuments/ViewAllDocuments';
 import ViewAllReference from './pages/AdminPages/ReferenceSection/ViewAllReference/ViewAllReference';
 import ViewAllClients from './pages/AdminPages/ClientManagement/ViewAllClients';
@@ -114,6 +129,16 @@ const queryClient = new QueryClient({
 if (typeof window !== 'undefined') {
   window.queryClient = queryClient;
 }
+
+const AdminReferenceRedirect = () => {
+  const { workerId } = useParams();
+  return (
+    <Navigate
+      to={`/admin/users/${workerId}#references-and-work-history`}
+      replace
+    />
+  );
+};
 
 function AppRoutes() {
   const navigate = useNavigate();
@@ -305,12 +330,14 @@ function AppRoutes() {
         }
         />
 
-        {/* Admin Reference Page */}
-        <Route path='/admin-reference/:workerId' element={
-          <AdminRoute>
-            <AdminReference />
-          </AdminRoute>
-        }
+        {/* Legacy worker reference page → user profile references tab + manage drawer */}
+        <Route
+          path="/admin-reference/:workerId"
+          element={
+            <AdminRoute>
+              <AdminReferenceRedirect />
+            </AdminRoute>
+          }
         />
 
         <Route
@@ -394,6 +421,90 @@ function AppRoutes() {
           </AdminRoute>
         }
         />
+        <Route path='/admin/settings/platform' element={
+          <AdminRoute>
+            <PlatformSettings />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/settings/consent' element={
+          <AdminRoute>
+            <ConsentVersions />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/compliance/requirements' element={
+          <AdminRoute>
+            <ComplianceRequirements />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/incidents' element={
+          <AdminRoute>
+            <AdminIncidents />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/platform-audit' element={
+          <AdminRoute>
+            <PlatformAudit />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/queues' element={
+          <AdminRoute>
+            <AdminOperationalQueues />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/compliance/workers' element={
+          <AdminRoute>
+            <WorkerComplianceCentre />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/compliance/documents' element={
+          <AdminRoute>
+            <DocumentVerificationQueue />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/compliance/document-expiry' element={
+          <AdminRoute>
+            <DocumentExpiryCentre />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/roster' element={
+          <AdminRoute>
+            <RosterCentre />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/matching' element={
+          <AdminRoute>
+            <MatchingAssignments />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/matching/utilization' element={
+          <AdminRoute>
+            <MatchingUtilization />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/availability' element={
+          <AdminRoute>
+            <AdminAvailability />
+          </AdminRoute>
+        }
+        />
+        <Route path='/admin/insights' element={
+          <AdminRoute>
+            <MarketplaceInsights />
+          </AdminRoute>
+        }
+        />
 
 
         {/* Worker timesheets + progress notes (author) */}
@@ -403,9 +514,10 @@ function AppRoutes() {
           </WorkerRoute>
         }
         />
+        {/* Direct client↔worker chat disabled — keep paths for bookmarks, redirect away */}
         <Route path='/worker/messages' element={
           <WorkerRoute>
-            <WorkerMessages />
+            <Navigate to="/overview" replace />
           </WorkerRoute>
         }
         />
@@ -423,9 +535,15 @@ function AppRoutes() {
           </ClientRoute>
         }
         />
+        <Route path='/client/roster' element={
+          <ClientRoute>
+            <ClientRoster />
+          </ClientRoute>
+        }
+        />
         <Route path='/client/workforce/messages' element={
           <ClientRoute>
-            <ClientMessages />
+            <Navigate to="/client-dashboard" replace />
           </ClientRoute>
         }
         />
@@ -443,6 +561,18 @@ function AppRoutes() {
         }
         />
         <Route path='/client/documents/expiring' element={
+          <ClientRoute>
+            <ClientDocuments />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/documents/expired' element={
+          <ClientRoute>
+            <ClientDocuments />
+          </ClientRoute>
+        }
+        />
+        <Route path='/client/documents/verified' element={
           <ClientRoute>
             <ClientDocuments />
           </ClientRoute>
@@ -518,6 +648,16 @@ function AppRoutes() {
             <EditAvailability />
           </WorkerRoute>
         } />
+        <Route path='/worker/shift-offers' element={
+          <WorkerRoute>
+            <ShiftOffers />
+          </WorkerRoute>
+        } />
+        <Route path='/worker/roster' element={
+          <WorkerRoute>
+            <MyRoster />
+          </WorkerRoute>
+        } />
         {/* For my Certifications seeing them */}
         <Route path='/my-certifications' element={
           <WorkerRoute>
@@ -544,6 +684,12 @@ function AppRoutes() {
         <Route path='/notifications' element={
           <WorkerRoute>
             <WorkerNotification/>
+          </WorkerRoute>
+        }
+        />
+        <Route path='/worker/settings/notifications' element={
+          <WorkerRoute>
+            <WorkerNotificationSettings />
           </WorkerRoute>
         }
         />

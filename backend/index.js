@@ -145,6 +145,13 @@ app.use('/api/v1/client/matching', ClientWorkerMatchingRoutes);
 const JobRoutes = require('./routes/job-routes');
 app.use('/api/v1/jobs', JobRoutes);
 
+const {
+  workerRouter: rosteringWorkerRouter,
+  clientRouter: rosteringClientRouter,
+} = require('./routes/rostering-routes');
+app.use('/api/v1/worker/roster', rosteringWorkerRouter);
+app.use('/api/v1/client/roster', rosteringClientRouter);
+
 // Temporary public route for search text regeneration (no auth required for migration)
 const AdminRegenerateSearchRoute = require('./routes/Client-Worker-Matching/admin-regenerate-search');
 app.use('/api/v1/migration', AdminRegenerateSearchRoute);
@@ -219,22 +226,27 @@ app.use((err, req, res, next) => {
 
   if (process.env.NODE_ENV === 'development') {
     res.status(err.statusCode).json({
+      success: false,
       status: err.status,
       error: err,
       message: err.message,
+      ...(err.code ? { code: err.code } : {}),
       stack: err.stack
     });
   } else {
     // Production error response
     if (err.isOperational) {
       res.status(err.statusCode).json({
+        success: false,
         status: err.status,
-        message: err.message
+        message: err.message,
+        ...(err.code ? { code: err.code } : {}),
       });
     } else {
       // Programming or unknown errors
       logger.error('Unexpected error', { error: err });
       res.status(500).json({
+        success: false,
         status: 'error',
         message: 'Something went wrong'
       });

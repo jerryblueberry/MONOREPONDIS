@@ -1,342 +1,424 @@
-import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import axios from "axios";
-import { toast } from "react-toastify";
-import { FaEnvelope, FaKey, FaLock, FaEye, FaEyeSlash } from "react-icons/fa";
-import './css/ForgotPassword.css'
-import { ToastContainer } from 'react-toastify';
-import 'react-toastify/dist/ReactToastify.css';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { KeyRound, LockKeyhole, Mail, ShieldCheck } from 'lucide-react';
+import PublicNavbar from '../../components/Navbar/PublicNavbar';
+import Toast from '../../components/common/Toast';
+import { Badge } from '../../components/ui/badge';
+import { Button, buttonVariants } from '../../components/ui/button/button';
+import { EmailField } from '../../components/ui/fields/EmailField';
+import { PasswordField } from '../../components/ui/fields/PasswordField';
+import { TextField } from '../../components/ui/fields/TextField';
+import { cn } from '../../lib/cn';
+import { forgotPassword, resetPasswordWithToken, verifyPasswordOtp } from '../../api/auth';
 
-// Configure axios defaults
-axios.defaults.baseURL = 'http://localhost:8000/api/v1';
-// axios.defaults.baseURL = 'https://backend-for-the-saas-short-job-finder.vercel.app/api/v1';
-axios.defaults.headers.common['Content-Type'] = 'application/json';
+const STEPS = [
+  { id: 1, label: 'Email', short: 'Email' },
+  { id: 2, label: 'Verify code', short: 'Code' },
+  { id: 3, label: 'New password', short: 'Password' },
+];
 
-// Toast configuration
-const toastConfig = {
-  position: "top-right",
-  autoClose: 5000,
-  hideProgressBar: false,
-  closeOnClick: true,
-  pauseOnHover: true,
-  draggable: true,
-};
+const FEATURES = [
+  {
+    icon: Mail,
+    text: 'A code to your inbox',
+    detail: 'We email a one-time code so only you can continue the reset.',
+  },
+  {
+    icon: KeyRound,
+    text: 'Confirm it is you',
+    detail: 'Enter the six-digit code before you choose a new password.',
+  },
+  {
+    icon: LockKeyhole,
+    text: 'Set a strong password',
+    detail: 'At least 8 characters with upper, lower, number, and a special character.',
+  },
+];
+
+function validateEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+}
+
+function validatePassword(password) {
+  const errors = [];
+  if (!password || password.length < 8) errors.push('at least 8 characters');
+  if (!/[A-Z]/.test(password || '')) errors.push('one uppercase letter');
+  if (!/[a-z]/.test(password || '')) errors.push('one lowercase letter');
+  if (!/\d/.test(password || '')) errors.push('one number');
+  if (!/[^A-Za-z0-9]/.test(password || '')) errors.push('one special character');
+  return { isValid: errors.length === 0, errors };
+}
 
 const ForgotPassword = () => {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [toast, setToast] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [formData, setFormData] = useState({
-    email: "",
-    otp: "",
-    newPassword: "",
-    confirmPassword: "",
-    resetToken: "",
+    email: '',
+    otp: '',
+    newPassword: '',
+    confirmPassword: '',
+    resetToken: '',
   });
 
-  const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+  useEffect(() => {
+    document.title = 'Reset password | AecusCare';
+  }, []);
+
+  const showToast = useCallback((message, type = 'error') => {
+    setToast({ message, type, duration: 4000, id: Date.now() });
+  }, []);
+
+  const hideToast = useCallback(() => setToast(null), []);
+
+  const setField = (name, value) => {
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFieldErrors((prev) => {
+      if (!prev[name]) return prev;
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
   };
 
-  const validateEmail = (email) => {
-    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return re.test(email);
-  };
-
-  const handleRequestOTP = async (e) => {
-    e.preventDefault();
-    
-    // Validate email
-    if (!validateEmail(formData.email)) {
-      return toast.error("Please enter a valid email address", toastConfig);
+  const stepCopy = useMemo(() => {
+    if (step === 1) {
+      return {
+        title: 'Reset your password',
+        description: 'Enter the email on your account. If we find a match, we send a one-time code.',
+      };
     }
-
-    setLoading(true);
-    try {
-      const response = await axios.post("/auth/forgot-password", {
-        email: formData.email.trim(),
-      });
-
-      if (response.data.status === 'success') {
-        toast.success(response.data.message, toastConfig);
-        setStep(2);
-      } else {
-        toast.error(response.data.message || "Failed to send OTP", toastConfig);
-      }
-    } catch (error) {
-      console.error("Forgot password error:", error);
-      toast.error(
-        error.response?.data?.message || 
-        "Failed to send OTP. Please try again later.",
-        toastConfig
-      );
-    } finally {
-      setLoading(false);
+    if (step === 2) {
+      return {
+        title: 'Enter the code',
+        description: `Check ${formData.email || 'your inbox'} for a six-digit code. It expires soon.`,
+      };
     }
-  };
-
-  const handleVerifyOTP = async (e) => {
-    e.preventDefault();
-    
-    // Validate OTP
-    if (!formData.otp || formData.otp.length !== 6) {
-      return toast.error("Please enter a valid 6-digit OTP", toastConfig);
-    }
-
-    setLoading(true);
-    try {
-      const response = await axios.post("/auth/verify-otp", {
-        email: formData.email.trim(),
-        otp: formData.otp.trim(),
-      });
-
-      if (response.data.status === 'success') {
-        setFormData({ ...formData, resetToken: response.data.resetToken });
-        toast.success(response.data.message, toastConfig);
-        setStep(3);
-      } else {
-        toast.error(response.data.message || "Failed to verify OTP", toastConfig);
-      }
-    } catch (error) {
-      console.error("OTP verification error:", error);
-      toast.error(
-        error.response?.data?.message || 
-        "Failed to verify OTP. Please try again.",
-        toastConfig
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const validatePassword = (password) => {
-    const hasUpperCase = /[A-Z]/.test(password);
-    const hasLowerCase = /[a-z]/.test(password);
-    const hasNumbers = /\d/.test(password);
-    const hasSpecialChar = /[!@#$%^&*(),.?":{}|<>]/.test(password);
-    const isLongEnough = password.length >= 8;
-
-    const errors = [];
-    if (!isLongEnough) errors.push("at least 8 characters");
-    if (!hasUpperCase) errors.push("one uppercase letter");
-    if (!hasLowerCase) errors.push("one lowercase letter");
-    if (!hasNumbers) errors.push("one number");
-    if (!hasSpecialChar) errors.push("one special character");
-
     return {
-      isValid: hasUpperCase && hasLowerCase && hasNumbers && hasSpecialChar && isLongEnough,
-      errors
+      title: 'Choose a new password',
+      description: 'Use a password you have not used here before. You will sign in with it next.',
     };
-  };
+  }, [step, formData.email]);
 
-  const handleResetPassword = async (e) => {
-    e.preventDefault();
-
-    // Validate passwords
-    const passwordValidation = validatePassword(formData.newPassword);
-    if (!passwordValidation.isValid) {
-      return toast.error(
-        `Password must contain ${passwordValidation.errors.join(", ")}`,
-        toastConfig
-      );
-    }
-
-    if (formData.newPassword !== formData.confirmPassword) {
-      return toast.error("Passwords do not match", toastConfig);
+  const handleRequestOtp = async (event) => {
+    event.preventDefault();
+    const email = formData.email.trim();
+    if (!validateEmail(email)) {
+      setFieldErrors({ email: 'Enter a valid email address' });
+      return;
     }
 
     setLoading(true);
     try {
-      const response = await axios.patch("/auth/reset-password", {
+      const response = await forgotPassword(email);
+      showToast(
+        response?.message || 'If an account exists with this email, an OTP has been sent',
+        'success',
+      );
+      setStep(2);
+    } catch (error) {
+      showToast(
+        error?.response?.data?.message || 'Could not send the code. Try again in a moment.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyOtp = async (event) => {
+    event.preventDefault();
+    const otp = formData.otp.trim();
+    if (!/^\d{6}$/.test(otp)) {
+      setFieldErrors({ otp: 'Enter the 6-digit code from your email' });
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await verifyPasswordOtp(formData.email.trim(), otp);
+      const token = response?.resetToken;
+      if (!token) {
+        showToast('Could not verify that code. Request a new one.');
+        return;
+      }
+      setFormData((prev) => ({ ...prev, resetToken: token }));
+      showToast(response?.message || 'Code verified', 'success');
+      setStep(3);
+    } catch (error) {
+      showToast(error?.response?.data?.message || 'Invalid or expired code. Try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (event) => {
+    event.preventDefault();
+    const passwordCheck = validatePassword(formData.newPassword);
+    const errors = {};
+    if (!passwordCheck.isValid) {
+      errors.newPassword = `Must include ${passwordCheck.errors.join(', ')}`;
+    }
+    if (formData.newPassword !== formData.confirmPassword) {
+      errors.confirmPassword = 'Passwords do not match';
+    }
+    if (Object.keys(errors).length) {
+      setFieldErrors(errors);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await resetPasswordWithToken({
         token: formData.resetToken,
         newPassword: formData.newPassword,
         confirmPassword: formData.confirmPassword,
       });
-
-      if (response.data.status === 'success') {
-        toast.success("Password reset successful! Redirecting to login...", toastConfig);
-        // Clear form data
-        setFormData({
-          email: "",
-          otp: "",
-          newPassword: "",
-          confirmPassword: "",
-          resetToken: "",
-        });
-        // Add a small delay before navigation
-        setTimeout(() => {
-          navigate("/");
-        }, 2000);
-      } else {
-        toast.error(response.data.message || "Failed to reset password", toastConfig);
-      }
+      showToast('Password updated. Choose how you sign in.', 'success');
+      setTimeout(() => navigate('/login'), 1600);
     } catch (error) {
-      console.error("Reset password error:", error);
-      const errorMessage = error.response?.data?.message || 
-        "Failed to reset password. Please try again.";
-      toast.error(errorMessage, toastConfig);
-      
-      // If token is invalid or expired, go back to step 1
-      if (errorMessage.toLowerCase().includes("token") || 
-          errorMessage.toLowerCase().includes("expired")) {
+      const message =
+        error?.response?.data?.message || 'Could not reset the password. Try again.';
+      showToast(message);
+      if (/token|expired/i.test(message)) {
         setStep(1);
+        setFormData((prev) => ({
+          ...prev,
+          otp: '',
+          newPassword: '',
+          confirmPassword: '',
+          resetToken: '',
+        }));
       }
     } finally {
       setLoading(false);
     }
   };
 
-  const togglePasswordVisibility = () => {
-    setShowPassword(!showPassword);
-  };
-
-  const toggleConfirmPasswordVisibility = () => {
-    setShowConfirmPassword(!showConfirmPassword);
+  const resendCode = async () => {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const response = await forgotPassword(formData.email.trim());
+      showToast(
+        response?.message || 'If an account exists with this email, an OTP has been sent',
+        'success',
+      );
+    } catch (error) {
+      showToast(error?.response?.data?.message || 'Could not resend the code.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
-    <div className="forgot-password-container">
-      <div className="forgot-password-card">
-        <h2 className="forgot-password-title">Reset Password</h2>
-        
-        {step === 1 && (
-          <form onSubmit={handleRequestOTP} className="forgot-password-form">
-            <div className="form-group">
-              <label htmlFor="email">
-                <FaEnvelope className="input-icon" />
-                Email Address
-              </label>
-              <input
-                type="email"
-                id="email"
+    <div className="min-h-dvh bg-bg-secondary text-fg-primary">
+      {toast ? (
+        <Toast
+          key={toast.id}
+          message={toast.message}
+          type={toast.type}
+          onClose={hideToast}
+          duration={toast.duration}
+        />
+      ) : null}
+
+      <PublicNavbar />
+
+      <main className="mx-auto grid w-full max-w-6xl grid-cols-1 items-start gap-x-12 gap-y-8 px-4 py-8 md:grid-cols-2 md:gap-y-10 md:px-10 md:py-14 lg:gap-x-16 lg:px-16">
+        <section className="hidden max-w-md md:block md:pt-2">
+          <h1 className="text-display-sm font-semibold text-fg-primary">Forgot your password?</h1>
+          <p className="mt-3 max-w-[65ch] text-body-md text-fg-secondary">
+            Reset it in three short steps. The code expires quickly so your account stays protected.
+          </p>
+          <ol className="mt-8 flex flex-col gap-5">
+            {FEATURES.map((feature) => {
+              const Icon = feature.icon;
+              return (
+                <li key={feature.text} className="flex items-start gap-3">
+                  <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-sm bg-bg-brand-subtle text-fg-brand">
+                    <Icon className="size-4" aria-hidden="true" />
+                  </span>
+                  <span>
+                    <span className="block text-body-md font-medium text-fg-primary">{feature.text}</span>
+                    <span className="mt-1 block text-body-sm text-fg-secondary">{feature.detail}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="mt-8">
+            <Badge variant="gray" size="lg" leadingIcon={<ShieldCheck />}>
+              Secure reset
+            </Badge>
+          </div>
+        </section>
+
+        <section className="flex w-full max-w-md flex-col md:justify-self-end">
+          <div className="mb-6 md:hidden">
+            <h1 className="text-display-xs font-semibold text-fg-primary">{stepCopy.title}</h1>
+            <p className="mt-2 max-w-[65ch] text-body-sm text-fg-secondary">{stepCopy.description}</p>
+          </div>
+
+          <nav aria-label="Reset steps" className="mb-8">
+            <ol className="flex items-center gap-2">
+              {STEPS.map((item, index) => {
+                const done = step > item.id;
+                const current = step === item.id;
+                return (
+                  <li key={item.id} className="flex min-w-0 flex-1 items-center gap-2">
+                    <div
+                      className={cn(
+                        'flex h-10 min-w-0 flex-1 items-center justify-center gap-2 rounded-sm border px-2',
+                        current && 'border-border-brand bg-bg-primary text-fg-brand',
+                        done && 'border-border-default bg-bg-brand-subtle text-fg-brand',
+                        !current && !done && 'border-border-default bg-bg-primary text-fg-secondary',
+                      )}
+                      aria-current={current ? 'step' : undefined}
+                    >
+                      <span className="text-body-sm font-medium tabular-nums">{item.id}</span>
+                      <span className="truncate text-body-sm font-medium">{item.short}</span>
+                    </div>
+                    {index < STEPS.length - 1 ? (
+                      <span className="hidden h-px w-3 shrink-0 bg-border-default sm:block" aria-hidden="true" />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+
+          <div className="mb-6 hidden md:block">
+            <h2 className="text-display-xs font-semibold text-fg-primary">{stepCopy.title}</h2>
+            <p className="mt-2 max-w-[65ch] text-body-sm text-fg-secondary">{stepCopy.description}</p>
+          </div>
+
+          {step === 1 ? (
+            <form onSubmit={handleRequestOtp} noValidate className="flex flex-col gap-5" aria-label="Request reset code">
+              <EmailField
+                label="Email"
+                required
                 name="email"
                 value={formData.email}
-                onChange={handleChange}
-                placeholder="Enter your email"
-                required
-                className="form-input"
+                onChange={(event) => setField('email', event.target.value)}
+                error={fieldErrors.email}
+                disabled={loading}
+                autoComplete="email"
               />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="submit-button"
-            >
-              {loading ? "Sending..." : "Send OTP"}
-            </button>
-          </form>
-        )}
+              <Button type="submit" size="lg" className="w-full cursor-pointer" loading={loading} disabled={loading}>
+                {loading ? 'Sending code…' : 'Send code'}
+              </Button>
+            </form>
+          ) : null}
 
-        {step === 2 && (
-          <form onSubmit={handleVerifyOTP} className="forgot-password-form">
-            <div className="form-group">
-              <label htmlFor="otp">
-                <FaKey className="input-icon" />
-                Enter OTP
-              </label>
-              <input
-                type="text"
-                id="otp"
+          {step === 2 ? (
+            <form onSubmit={handleVerifyOtp} noValidate className="flex flex-col gap-5" aria-label="Verify reset code">
+              <TextField
+                label="One-time code"
+                required
                 name="otp"
                 value={formData.otp}
-                onChange={handleChange}
-                placeholder="Enter OTP sent to your email"
-                required
-                className="form-input"
-                maxLength="6"
-                pattern="[0-9]*"
+                onChange={(event) => setField('otp', event.target.value.replace(/\D/g, '').slice(0, 6))}
+                error={fieldErrors.otp}
+                description={fieldErrors.otp ? undefined : 'Six digits from the email we just sent'}
+                disabled={loading}
                 inputMode="numeric"
+                autoComplete="one-time-code"
+                leadingIcon={<KeyRound />}
+                placeholder="000000"
               />
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="submit-button"
-            >
-              {loading ? "Verifying..." : "Verify OTP"}
-            </button>
-          </form>
-        )}
-
-        {step === 3 && (
-          <form onSubmit={handleResetPassword} className="forgot-password-form">
-            <div className="form-group">
-              <label htmlFor="newPassword">
-                <FaLock className="input-icon" />
-                New Password
-              </label>
-              <div className="password-input-container">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  id="newPassword"
-                  name="newPassword"
-                  value={formData.newPassword}
-                  onChange={handleChange}
-                  placeholder="Enter new password"
-                  required
-                  className="form-input"
-                  minLength="8"
-                />
+              <Button type="submit" size="lg" className="w-full cursor-pointer" loading={loading} disabled={loading}>
+                {loading ? 'Verifying…' : 'Verify code'}
+              </Button>
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={togglePasswordVisibility}
-                  className="password-toggle-button"
+                  onClick={() => {
+                    setStep(1);
+                    setFormData((prev) => ({ ...prev, otp: '', resetToken: '' }));
+                  }}
+                  className="cursor-pointer text-body-sm font-medium text-fg-brand hover:underline focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+                  disabled={loading}
                 >
-                  {showPassword ? <FaEyeSlash /> : <FaEye />}
+                  Change email
                 </button>
-              </div>
-              <small className="password-hint">
-                Password must be at least 8 characters and include uppercase, lowercase, number, and special character
-              </small>
-            </div>
-            <div className="form-group">
-              <label htmlFor="confirmPassword">
-                <FaLock className="input-icon" />
-                Confirm Password
-              </label>
-              <div className="password-input-container">
-                <input
-                  type={showConfirmPassword ? "text" : "password"}
-                  id="confirmPassword"
-                  name="confirmPassword"
-                  value={formData.confirmPassword}
-                  onChange={handleChange}
-                  placeholder="Confirm new password"
-                  required
-                  className="form-input"
-                  minLength="8"
-                />
                 <button
                   type="button"
-                  onClick={toggleConfirmPasswordVisibility}
-                  className="password-toggle-button"
+                  onClick={resendCode}
+                  className="cursor-pointer text-body-sm font-medium text-fg-brand hover:underline focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:text-fg-disabled"
+                  disabled={loading}
                 >
-                  {showConfirmPassword ? <FaEyeSlash /> : <FaEye />}
+                  Resend code
                 </button>
               </div>
-            </div>
-            <button
-              type="submit"
-              disabled={loading}
-              className="submit-button"
-            >
-              {loading ? "Resetting..." : "Reset Password"}
-            </button>
-          </form>
-        )}
+            </form>
+          ) : null}
 
-        <div className="forgot-password-footer">
-          <button
-            onClick={() => navigate("/")}
-            className="back-to-login"
-          >
-            Back to Home
-          </button>
-        </div>
-      </div>
-      <ToastContainer />
+          {step === 3 ? (
+            <form onSubmit={handleResetPassword} noValidate className="flex flex-col gap-5" aria-label="Set new password">
+              <PasswordField
+                label="New password"
+                required
+                name="newPassword"
+                value={formData.newPassword}
+                onChange={(event) => setField('newPassword', event.target.value)}
+                error={fieldErrors.newPassword}
+                description={
+                  fieldErrors.newPassword
+                    ? undefined
+                    : '8+ characters with upper, lower, number, and special character'
+                }
+                disabled={loading}
+                autoComplete="new-password"
+                placeholder="Create a new password"
+              />
+              <PasswordField
+                label="Confirm password"
+                required
+                name="confirmPassword"
+                value={formData.confirmPassword}
+                onChange={(event) => setField('confirmPassword', event.target.value)}
+                error={fieldErrors.confirmPassword}
+                disabled={loading}
+                autoComplete="new-password"
+                placeholder="Repeat the new password"
+              />
+              <Button type="submit" size="lg" className="w-full cursor-pointer" loading={loading} disabled={loading}>
+                {loading ? 'Updating password…' : 'Update password'}
+              </Button>
+            </form>
+          ) : null}
+
+          <div className="mt-8 flex flex-col gap-4 border-t border-border-default pt-6">
+            <p className="text-body-md font-medium text-fg-primary">Remembered it?</p>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Link
+                to="/login"
+                className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'w-full cursor-pointer sm:flex-1')}
+              >
+                Worker sign in
+              </Link>
+              <Link
+                to="/client/login"
+                className={cn(buttonVariants({ variant: 'secondary', size: 'lg' }), 'w-full cursor-pointer sm:flex-1')}
+              >
+                Client sign in
+              </Link>
+            </div>
+            <p className="text-body-sm text-fg-secondary">
+              Or go back to{' '}
+              <Link
+                to="/"
+                className="cursor-pointer font-medium text-fg-brand hover:underline focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+              >
+                Home
+              </Link>
+              .
+            </p>
+          </div>
+        </section>
+      </main>
     </div>
   );
 };

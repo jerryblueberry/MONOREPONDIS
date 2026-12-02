@@ -1,43 +1,33 @@
-import React, { useEffect, useState, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import React, { useEffect, useMemo, useState, useRef } from "react";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from "../../../api/axios";
 import { format } from "date-fns";
 import DocumentPreview from "../../../components/workerForm/Modals/DocumentPreview";
 import { toast } from 'react-toastify';
-import {
-  Box,
-  Typography,
-  Grid,
-  Chip,
-  Button,
-  Divider,
-  Stack,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  Select,
-  MenuItem,
-  FormControl,
-  InputLabel,
-  TextField,
-  CircularProgress,
-} from "@mui/material";
-import {
-  School as SchoolIcon,
-  Description as DescriptionIcon,
-} from "@mui/icons-material";
 import { Calendar, List } from 'lucide-react';
 import WorkerDetailsHeader from '../../../components/workerDetails/WorkerDetailsHeader';
 import WorkerDetailTabContent from '../../../components/workerDetails/WorkerDetailTabContent';
+import AdminCertificationReviewDrawer from '../../../components/workerDetails/AdminCertificationReviewDrawer';
+import AdminReferencesManageDrawer from '../../../components/workerDetails/AdminReferencesManageDrawer';
 import AdminPage from '../../../components/admin/AdminPage';
 import AdminBreadcrumb from '../../../components/admin/AdminBreadcrumb';
 import { actionClass, RecordTabs, StatusValue } from '../../../components/admin/RecordCard';
+import { FormDialog } from '../../../components/ui/dialog';
+import { Button } from '../../../components/ui/button/button';
 import WeeklyAvailabilityCalendar from '../../../components/workerDashboard/components/WorkerDashboardAvailability/Components/DashboardAvailability/WeeklyAvailabilityCalendar';
 import TimeslotList from '../../../components/workerDashboard/components/WorkerDashboardAvailability/Components/DashboardAvailability/TimeslotList';
 import { DAYS_OF_WEEK } from '../../../components/workerDashboard/components/WorkerDashboardAvailability/Components/DashboardAvailability/scheduleShared';
 
 const WORKER_PROFILE_TABS = ['Overview', 'Certifications', 'Availability', 'Health information', 'References and work history'];
+
+const tabSlug = (label) =>
+  String(label || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+const adminWorkerKey = (workerId) => ['admin-worker', workerId];
 
 const slotHours = (start, end) => {
   if (!start || !end) return 0;
@@ -60,57 +50,90 @@ const WorkerDetails = ({
   const { workerId: workerIdParam } = useParams();
   const workerId = workerIdProp || workerIdParam;
   const navigate = useNavigate();
-  const [workerData, setWorkerData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const location = useLocation();
+  const queryClient = useQueryClient();
+  const tabs = useMemo(
+    () => (accountPanel ? ['Account', ...WORKER_PROFILE_TABS] : WORKER_PROFILE_TABS),
+    [accountPanel],
+  );
   const [activeTab, setActiveTab] = useState(0);
-  const [availabilityView, setAvailabilityView] = useState('calendar');
-  const tabs = accountPanel ? ['Account', ...WORKER_PROFILE_TABS] : WORKER_PROFILE_TABS;
   const profileTabIndex = accountPanel ? activeTab - 1 : activeTab;
+  const [availabilityView, setAvailabilityView] = useState('calendar');
   const [selectedCertification, setSelectedCertification] = useState(null);
   const [selectedDocument, setSelectedDocument] = useState(null);
   const [certificationStatus, setCertificationStatus] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
   const [rejectionReason, setRejectionReason] = useState('');
   const [showRejectionDialog, setShowRejectionDialog] = useState(false);
+  const [manageRefsOpen, setManageRefsOpen] = useState(false);
   const [verModalOpen, setVerModalOpen] = useState(false);
   const [verForm, setVerForm] = useState({
-    identityVerified: workerData?.verificationStatus?.identityVerified || false,
-    skillsVerified: workerData?.verificationStatus?.skillsVerified || false,
-    backgroundCheckPassed: workerData?.verificationStatus?.backgroundCheckPassed || false,
+    identityVerified: false,
+    skillsVerified: false,
+    backgroundCheckPassed: false,
   });
   const [verLoading, setVerLoading] = useState(false);
   const [verError, setVerError] = useState("");
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const deleteTimeoutRef = useRef();
-  // REMOVE: theme, isMobile, mobileSidebarOpen, setMobileSidebarOpen
+
+  const workerQuery = useQuery({
+    queryKey: adminWorkerKey(workerId),
+    queryFn: async () => {
+      const response = await api.get(`/admin/workers/${workerId}`);
+      return response.data.data;
+    },
+    enabled: Boolean(workerId),
+    staleTime: 60_000,
+    gcTime: 15 * 60_000,
+  });
+
+  const workerData = workerQuery.data || null;
+  const loading = workerQuery.isLoading;
+  const error = workerQuery.isError
+    ? (workerQuery.error?.response?.data?.message || 'Failed to fetch worker details')
+    : null;
+
+  const setWorkerData = (updater) => {
+    queryClient.setQueryData(adminWorkerKey(workerId), (prev) => {
+      if (typeof updater === 'function') return updater(prev);
+      return updater;
+    });
+  };
 
   useEffect(() => {
-    const fetchWorkerDetails = async () => {
-      try {
-        setLoading(true);
-        const response = await api.get(`/admin/workers/${workerId}`);
-        setWorkerData(response.data.data);
-        setError(null);
-      } catch (err) {
-        setError(err.response?.data?.message || "Failed to fetch worker details");
-      } finally {
-        setLoading(false);
+    const hash = String(location.hash || '').replace(/^#/, '');
+    if (!hash) {
+      const slug = tabSlug(tabs[activeTab]);
+      if (slug) {
+        navigate(
+          { pathname: location.pathname, search: location.search, hash: slug },
+          { replace: true },
+        );
       }
-    };
-    fetchWorkerDetails();
-  }, [workerId]);
+      return;
+    }
+    const index = tabs.findIndex((tab) => tabSlug(tab) === hash);
+    if (index >= 0 && index !== activeTab) setActiveTab(index);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to URL hash / tab catalog
+  }, [location.hash, tabs]);
 
   useEffect(() => {
-    if (workerData) {
-      setVerForm({
-        identityVerified: workerData.verificationStatus.identityVerified,
-        skillsVerified: workerData.verificationStatus.skillsVerified,
-        backgroundCheckPassed: workerData.verificationStatus.backgroundCheckPassed,
-      });
-    }
+    if (!workerData?.verificationStatus) return;
+    setVerForm({
+      identityVerified: workerData.verificationStatus.identityVerified,
+      skillsVerified: workerData.verificationStatus.skillsVerified,
+      backgroundCheckPassed: workerData.verificationStatus.backgroundCheckPassed,
+    });
   }, [workerData]);
+
+  const handleTabChange = (index) => {
+    setActiveTab(index);
+    const slug = tabSlug(tabs[index]);
+    if (!slug) return;
+    navigate({ pathname: location.pathname, search: location.search, hash: slug }, { replace: true });
+  };
 
   const handleBack = () => navigate(-1);
   const formatDate = (dateString) => !dateString ? "N/A" : format(new Date(dateString), "MMM dd, yyyy");
@@ -213,17 +236,50 @@ const WorkerDetails = ({
     );
   };
 
-  const handleStatusChange = async (event) => {
-    const newStatus = event.target.value;
+  const handleStatusChange = async (newStatus) => {
     setCertificationStatus(newStatus);
-    
-    // If status is Rejected, show rejection reason dialog
+
     if (newStatus === 'Rejected') {
       setShowRejectionDialog(true);
       return;
     }
 
     await updateCertificationStatus(newStatus);
+  };
+
+  const handleCloseCertificationDrawer = () => {
+    setSelectedCertification(null);
+    setCertificationStatus('');
+    setRejectionReason('');
+    setShowRejectionDialog(false);
+  };
+
+  const handleDeleteCertification = async () => {
+    if (!selectedCertification?.certificationType?._id) {
+      toast.error('Certification type ID is missing');
+      return;
+    }
+    try {
+      setIsUpdating(true);
+      await api.delete(
+        `/admin/workers/${workerData.user._id}/certifications/${selectedCertification.certificationType._id}`,
+      );
+      toast.success('Certification deleted successfully');
+      setWorkerData((prevData) => ({
+        ...prevData,
+        certifications: prevData.certifications.filter(
+          (cert) =>
+            cert.certificationType._id !== selectedCertification.certificationType._id,
+        ),
+      }));
+      handleCloseCertificationDrawer();
+    } catch (error) {
+      toast.error(
+        error.response?.data?.message || error.message || 'Failed to delete certification',
+      );
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
   const updateCertificationStatus = async (status, reason = '') => {
@@ -257,15 +313,15 @@ const WorkerDetails = ({
         )
       }));
 
-      // Show success toast
+      setSelectedCertification((prev) =>
+        prev
+          ? { ...prev, verificationStatus: status, rejectionReason: reason }
+          : prev,
+      );
       toast.success('Certification status updated successfully');
-      
-      // Close the certification dialog
-      setSelectedCertification(null);
       setCertificationStatus('');
       setRejectionReason('');
       setShowRejectionDialog(false);
-
     } catch (error) {
       console.error('Failed to update certification status:', error);
       toast.error(error.response?.data?.message || error.message || 'Failed to update certification status');
@@ -299,9 +355,7 @@ const WorkerDetails = ({
     setVerError("");
     try {
       await api.patch(`/admin/workers/${workerData.user._id}/verification-status`, verForm);
-      // Refetch worker data
-      const response = await api.get(`/admin/workers/${workerData._id}`);
-      setWorkerData(response.data.data);
+      await queryClient.invalidateQueries({ queryKey: adminWorkerKey(workerId) });
       setVerModalOpen(false);
     } catch (err) {
       setVerError(err.response?.data?.message || 'Failed to update status');
@@ -378,14 +432,14 @@ const WorkerDetails = ({
 
   if (loading) {
     return (
-      <AdminPage>
+      <AdminPage mainClassName="overflow-hidden pb-0" contentClassName="min-h-0 flex-1">
         <p className="text-body-sm text-fg-secondary">Loading worker…</p>
       </AdminPage>
     );
   }
   if (error || !workerData) {
     return (
-      <AdminPage>
+      <AdminPage mainClassName="overflow-hidden pb-0" contentClassName="min-h-0 flex-1">
         <div className="rounded-sm border border-border-error bg-bg-error-subtle px-4 py-5 text-fg-error" role="alert">
           {error || 'This worker profile could not be opened.'}
         </div>
@@ -403,48 +457,54 @@ const WorkerDetails = ({
 
   return (
     <>
-      <AdminPage>
-        <AdminBreadcrumb items={crumbs} />
-        <WorkerDetailsHeader workerData={workerData} />
+      <AdminPage mainClassName="overflow-hidden pb-0" contentClassName="min-h-0 flex-1 gap-0">
+        <div className="shrink-0 space-y-6 pb-4">
+          <AdminBreadcrumb items={crumbs} />
+          <WorkerDetailsHeader workerData={workerData} />
+        </div>
 
-        <section className="flex flex-col gap-5">
+        <div className="flex min-h-0 flex-1 flex-col">
           <RecordTabs
             label="Worker records"
             tabs={tabs}
             value={activeTab}
-            onChange={setActiveTab}
+            onChange={handleTabChange}
+            className="shrink-0"
           />
-          {accountPanel && activeTab === 0 ? (
-            accountPanel
-          ) : (
-            <WorkerDetailTabContent
-              activeTab={profileTabIndex}
-              workerData={workerData}
-              setSelectedCertification={setSelectedCertification}
-              setSelectedDocument={setSelectedDocument}
-              renderAvailabilitySchedule={renderAvailabilitySchedule}
-              formatDate={formatDate}
-            />
-          )}
-        </section>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-10 pt-5">
+            {accountPanel && activeTab === 0 ? (
+              accountPanel
+            ) : (
+              <WorkerDetailTabContent
+                activeTab={profileTabIndex}
+                workerData={workerData}
+                setSelectedCertification={setSelectedCertification}
+                setSelectedDocument={setSelectedDocument}
+                renderAvailabilitySchedule={renderAvailabilitySchedule}
+                formatDate={formatDate}
+                onManageReferences={() => setManageRefsOpen(true)}
+              />
+            )}
 
-        <section className="flex flex-col gap-3 border-t border-border-default pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-3">
-              <h2 className="text-ui-lg font-medium text-fg-primary">Verification</h2>
-              <StatusValue value={workerData.verificationStatus?.overall} />
-            </div>
-            <p className="mt-1 text-body-sm text-fg-secondary">Identity, skills, and the background check.</p>
+            <section className="mt-8 flex flex-col gap-3 border-t border-border-default pt-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="text-ui-lg font-medium text-fg-primary">Verification</h2>
+                  <StatusValue value={workerData.verificationStatus?.overall} />
+                </div>
+                <p className="mt-1 text-body-sm text-fg-secondary">Identity, skills, and the background check.</p>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <button type="button" className="inline-flex h-10 cursor-pointer items-center justify-center rounded-sm bg-bg-brand-solid px-3 text-body-sm font-medium text-fg-on-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]" onClick={() => setVerModalOpen(true)}>
+                  Update verification
+                </button>
+                <button type="button" className="inline-flex h-10 cursor-pointer items-center justify-center rounded-sm border border-border-error bg-bg-elevated px-3 text-body-sm font-medium text-fg-error focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]" onClick={() => setDeleteModalOpen(true)}>
+                  Delete profile
+                </button>
+              </div>
+            </section>
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <button type="button" className="inline-flex h-10 cursor-pointer items-center justify-center rounded-sm bg-bg-brand-solid px-3 text-body-sm font-medium text-fg-on-brand focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]" onClick={() => setVerModalOpen(true)}>
-              Update verification
-            </button>
-            <button type="button" className="inline-flex h-10 cursor-pointer items-center justify-center rounded-sm border border-border-error bg-bg-elevated px-3 text-body-sm font-medium text-fg-error focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]" onClick={() => setDeleteModalOpen(true)}>
-              Delete profile
-            </button>
-          </div>
-        </section>
+        </div>
       </AdminPage>
       {/* Dialogs and overlays (keep outside main content for proper overlay) */}
       {/* Modal for updating verification status */}
@@ -489,64 +549,75 @@ const WorkerDetails = ({
           </div>
         </div>
       ) : null}
-      {/* Rejection Reason Dialog */}
-      <Dialog
+      <FormDialog
         open={showRejectionDialog}
+        onOpenChange={(next) => {
+          if (!next && !isUpdating) {
+            setShowRejectionDialog(false);
+            setRejectionReason('');
+            setCertificationStatus('');
+          }
+        }}
         onClose={() => {
+          if (isUpdating) return;
           setShowRejectionDialog(false);
           setRejectionReason('');
           setCertificationStatus('');
         }}
-        maxWidth="sm"
-        fullWidth
+        closeDisabled={isUpdating}
+        title="Rejection reason"
+        description="This note is shared with the worker so they can correct the credential."
+        footer={
+          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              className="cursor-pointer"
+              disabled={isUpdating}
+              onClick={() => {
+                setShowRejectionDialog(false);
+                setRejectionReason('');
+                setCertificationStatus('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              destructive
+              size="md"
+              className="cursor-pointer"
+              loading={isUpdating}
+              onClick={handleRejectionSubmit}
+            >
+              Reject certification
+            </Button>
+          </div>
+        }
       >
-        <DialogTitle>Rejection Reason</DialogTitle>
-        <DialogContent>
-          <TextField
-            autoFocus
-            margin="dense"
-            label="Reason for Rejection"
-            type="text"
-            fullWidth
-            multiline
-            rows={4}
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-body-sm font-medium text-fg-primary">Reason for rejection</span>
+          <textarea
             value={rejectionReason}
             onChange={(e) => setRejectionReason(e.target.value)}
             disabled={isUpdating}
+            rows={4}
+            placeholder="Explain what needs to change"
+            className="min-h-24 w-full resize-y rounded-sm border border-border-default bg-bg-secondary px-3 py-2.5 text-body-sm text-fg-primary placeholder:text-fg-tertiary hover:border-border-strong focus-visible:border-border-brand focus-visible:bg-bg-primary focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:text-fg-disabled"
           />
-        </DialogContent>
-        <DialogActions>
-          <Button 
-            onClick={() => {
-              setShowRejectionDialog(false);
-              setRejectionReason('');
-              setCertificationStatus('');
-            }}
-            disabled={isUpdating}
-          >
-            Cancel
-          </Button>
-          <Button 
-            onClick={handleRejectionSubmit}
-            variant="contained"
-            color="error"
-            disabled={isUpdating}
-          >
-            {isUpdating ? <CircularProgress size={24} /> : 'Submit'}
-          </Button>
-        </DialogActions>
-      </Dialog>
+        </label>
+      </FormDialog>
 
-      {/* Document Preview */}
-      {selectedDocument && (
+      {selectedDocument ? (
         <DocumentPreview
           document={selectedDocument.doc ? selectedDocument.doc : selectedDocument}
           certificateData={selectedDocument.certificate}
           onClose={() => setSelectedDocument(null)}
         />
-      )}
+      ) : null}
 
-      {/* Delete Worker Profile Dialog */}
       {deleteModalOpen ? (
         <div className="fixed inset-0 z-[1100] flex items-center justify-center bg-bg-overlay p-4" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !deleteLoading) setDeleteModalOpen(false); }}>
           <div role="alertdialog" aria-modal="true" aria-labelledby="delete-worker-dialog-title" className="w-full max-w-md rounded-sm border border-border-default bg-bg-elevated p-5">
@@ -563,223 +634,29 @@ const WorkerDetails = ({
         </div>
       ) : null}
 
-      {/* Certification Details Dialog */}
-      <Dialog
+      <AdminCertificationReviewDrawer
         open={Boolean(selectedCertification)}
-        onClose={() => {
-          setSelectedCertification(null);
-          setCertificationStatus('');
-          setRejectionReason('');
-          setShowRejectionDialog(false);
+        certification={selectedCertification}
+        workerId={workerData?.user?._id || workerId}
+        workerDisplayName={workerName}
+        updating={isUpdating}
+        onClose={handleCloseCertificationDrawer}
+        onStatusChange={handleStatusChange}
+        onDelete={handleDeleteCertification}
+        onPreviewDocument={(doc) =>
+          setSelectedDocument({ doc, certificate: selectedCertification })
+        }
+        onReviewApplied={() => {
+          queryClient.invalidateQueries({ queryKey: adminWorkerKey(workerId) })
         }}
-        maxWidth="sm"
-        fullWidth
-        PaperProps={{
-          sx: {
-            borderRadius: 4,
-            p: 0,
-            m: 1,
-            maxWidth: { xs: '95vw', sm: 600 },
-          },
-        }}
-      >
-        {selectedCertification && (
-          <Box>
-            {/* Header */}
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 2,
-                px: 3,
-                py: 2.5,
-                bgcolor: 'primary.light',
-                borderTopLeftRadius: 16,
-                borderTopRightRadius: 16,
-                borderBottom: '1px solid',
-                borderColor: 'divider',
-              }}
-            >
-              <SchoolIcon sx={{ fontSize: 40, color: 'primary.main' }} />
-              <Box sx={{ flex: 1 }}>
-                <Typography variant="h6" fontWeight={700}>
-                  {selectedCertification.certificationType.name}
-                </Typography>
-                <Typography variant="subtitle2" color="text.secondary">
-                  {selectedCertification.certificationType.description}
-                </Typography>
-              </Box>
-              <Chip
-                label={selectedCertification.verificationStatus}
-                color={
-                  selectedCertification.verificationStatus === 'Verified'
-                    ? 'success'
-                    : selectedCertification.verificationStatus === 'Rejected'
-                    ? 'error'
-                    : selectedCertification.verificationStatus === 'Expiring Soon'
-                    ? 'warning'
-                    : 'primary'
-                }
-                size="medium"
-                sx={{ fontWeight: 600, fontSize: '1rem' }}
-              />
-            </Box>
+      />
 
-            {/* Details & Actions */}
-            <Box sx={{ px: { xs: 2, sm: 4 }, py: 3 }}>
-              <Grid container spacing={3}>
-                {/* Details Section */}
-                <Grid item xs={12} sm={7}>
-                  <Stack spacing={2}>
-                    <Box>
-                      <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
-                        Details
-                      </Typography>
-                      <Grid container spacing={1}>
-                        {selectedCertification.number && (
-                          <Grid item xs={12} sm={6}>
-                            <Typography variant="body2">
-                              <strong>Number:</strong> {selectedCertification.number}
-                            </Typography>
-                          </Grid>
-                        )}
-                        {selectedCertification.issuer && (
-                          <Grid item xs={12} sm={6}>
-                            <Typography variant="body2">
-                              <strong>Issuer:</strong> {selectedCertification.issuer}
-                            </Typography>
-                          </Grid>
-                        )}
-                        {selectedCertification.issuedDate && (
-                          <Grid item xs={12} sm={6}>
-                            <Typography variant="body2">
-                              <strong>Issued:</strong> {formatDate(selectedCertification.issuedDate)}
-                            </Typography>
-                          </Grid>
-                        )}
-                        {selectedCertification.expiryDate && (
-                          <Grid item xs={12} sm={6}>
-                            <Typography variant="body2">
-                              <strong>Expires:</strong> {formatDate(selectedCertification.expiryDate)}
-                            </Typography>
-                          </Grid>
-                        )}
-                        {selectedCertification.degree && (
-                          <Grid item xs={12} sm={6}>
-                            <Typography variant="body2">
-                              <strong>Degree:</strong> {selectedCertification.degree}
-                            </Typography>
-                          </Grid>
-                        )}
-                      </Grid>
-                    </Box>
-                    {selectedCertification.documents && selectedCertification.documents.length > 0 && (
-                      <Box>
-                        <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
-                          Documents
-                        </Typography>
-                        <Stack direction="row" spacing={1} flexWrap="wrap">
-                          {selectedCertification.documents.map((doc, index) => (
-                            <Button
-                              key={index}
-                              variant="outlined"
-                              size="small"
-                              startIcon={<DescriptionIcon />}
-                              sx={{ mb: 1 }}
-                              onClick={e => {
-                                e.stopPropagation();
-                                setSelectedDocument({ doc, certificate: selectedCertification });
-                              }}
-                            >
-                              {doc.fileName || `Document ${index + 1}`}
-                            </Button>
-                          ))}
-                        </Stack>
-                      </Box>
-                    )}
-                  </Stack>
-                </Grid>
-                {/* Actions Section */}
-                <Grid item xs={12} sm={5}>
-                  <Stack spacing={2} alignItems={{ xs: 'stretch', sm: 'flex-end' }}>
-                    <FormControl fullWidth sx={{ minWidth: 180 }}>
-                      <InputLabel id="certification-status-label">Status</InputLabel>
-                      <Select
-                        labelId="certification-status-label"
-                        id="certification-status"
-                        value={selectedCertification?.verificationStatus}
-                        label="Status"
-                        onChange={handleStatusChange}
-                        disabled={isUpdating}
-                      >
-                        <MenuItem value="Pending">Pending</MenuItem>
-                        <MenuItem value="Verified">Verified</MenuItem>
-                        <MenuItem value="Rejected">Rejected</MenuItem>
-                        <MenuItem value="Expiring Soon">Expiring Soon</MenuItem>
-                        <MenuItem value="Expired">Expired</MenuItem>
-                      </Select>
-                    </FormControl>
-                    <Button
-                      onClick={async () => {
-                        if (!selectedCertification?.certificationType?._id) {
-                          toast.error('Certification type ID is missing');
-                          return;
-                        }
-                        try {
-                          setIsUpdating(true);
-                          console.log("WORKer id",workerData?.user?._id);
-                          console.log("Certification Id",selectedCertification?.certificationType?._id)
-                          await api.delete(`/admin/workers/${workerData.user._id}/certifications/${selectedCertification.certificationType._id}`);
-                          toast.success('Certification deleted successfully');
-                          // Remove the deleted certification from local state
-                          setWorkerData(prevData => ({
-                            ...prevData,
-                            certifications: prevData.certifications.filter(cert => cert.certificationType._id !== selectedCertification.certificationType._id)
-                          }));
-                          setSelectedCertification(null);
-                        } catch (error) {
-                          toast.error(error.response?.data?.message || error.message || 'Failed to delete certification');
-                        } finally {
-                          setIsUpdating(false);
-                        }
-                      }}
-                      variant="outlined"
-                      color="error"
-                      disabled={isUpdating}
-                      sx={{ fontWeight: 600, borderRadius: 2, py: 1 }}
-                    >
-                      {isUpdating ? <CircularProgress size={20} color="error" /> : 'Delete'}
-                    </Button>
-                    {isUpdating && (
-                      <Box sx={{ display: 'flex', justifyContent: 'center', mt: 1 }}>
-                        <CircularProgress size={24} />
-                      </Box>
-                    )}
-                  </Stack>
-                </Grid>
-              </Grid>
-            </Box>
-
-            {/* Footer */}
-            <Box sx={{ px: 3, py: 2, borderTop: '1px solid', borderColor: 'divider', display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
-              <Button
-                onClick={() => {
-                  setSelectedCertification(null);
-                  setCertificationStatus('');
-                  setRejectionReason('');
-                  setShowRejectionDialog(false);
-                }}
-                disabled={isUpdating}
-                variant="contained"
-                color="primary"
-                sx={{ fontWeight: 600, borderRadius: 2 }}
-              >
-                Close
-              </Button>
-            </Box>
-          </Box>
-        )}
-      </Dialog>
+      <AdminReferencesManageDrawer
+        open={manageRefsOpen}
+        workerUserId={workerData?.user?._id}
+        workerName={workerName}
+        onClose={() => setManageRefsOpen(false)}
+      />
     </>
   );
 };

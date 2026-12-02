@@ -191,6 +191,7 @@ const isPublicEndpoint = (url) => {
     '/auth/google',
     '/auth/verify-email',
     '/auth/forgot-password',
+    '/auth/verify-otp',
     '/auth/reset-password',
     '/references/respond/' // Public reference check endpoint
   ];
@@ -424,5 +425,10 @@ export const fetchOtherCertificationById = (id) => api.get(`/onboarding/other-ce
 export const updateOtherCertificationById = (id, payload) => api.put(`/onboarding/other-certifications/${id}`, payload);
 export const createOtherCertification = (payload) => api.post(`/onboarding/other-certifications`, payload);
 export const deleteOtherCertificationById = (id) => api.delete(`/onboarding/other-certifications/${id}`);
+/** Worker document expiry list (dual-axis statuses). */
+export const fetchWorkerDocumentExpiry = () => api.get('/onboarding/documents/expiry');
+/** Upload a replacement cert without overwriting history. */
+export const replaceWorkerCertification = (certId, payload) =>
+  api.post(`/onboarding/certifications/${certId}/replace`, payload);
 // Work history section update (PATCH)
 export const updateWorkHistorySection = (section, data) => api.patch(`/onboarding/work-history/${section}`, { data });

@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Award,
+  Briefcase,
+  Calendar,
   ChevronDown,
   ClipboardList,
   Clock,
@@ -26,87 +28,177 @@ import { prefetchAdminDashboard } from '../../api/adminDashboard';
 
 const MENU = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/admin-dashboard' },
-  { id: 'questionnaire', label: 'Manage Questionnaire', icon: ClipboardList, path: '/admin-reference/questions' },
   {
-    id: 'Reference',
-    label: 'Reference',
-    icon: Library,
-    children: [
-      { id: 'allReferences', label: 'All References', icon: ClipboardList, path: '/admin/all-references' }
-    ]
+    id: 'ops-queues',
+    label: 'Operational queues',
+    icon: ClipboardList,
+    path: '/admin/queues',
   },
   {
-    id: 'users',
-    label: 'User Management',
+    id: 'people',
+    label: 'People & marketplace',
     icon: Users,
     children: [
       { id: 'all-users', label: 'All Users', icon: Users, path: '/admin/users' },
       { id: 'add-user', label: 'Add User', icon: UserPlus, path: '/users/add' },
-      { id: 'workers', label: 'Workers', icon: Users, path: '/admin/workers' }
-    ]
-  },
-  {
-    id: 'clients',
-    label: 'Client Management',
-    icon: Users,
-    children: [
+      { id: 'workers', label: 'Workers', icon: Users, path: '/admin/workers' },
       { id: 'all-clients', label: 'All Clients', icon: Users, path: '/admin/clients' },
       {
         id: 'awaiting-verification',
         label: 'Awaiting verification',
         icon: ShieldCheck,
-        path: '/admin/clients?status=submitted'
-      }
-    ]
+        path: '/admin/clients?status=submitted',
+      },
+      {
+        id: 'matching-assignments',
+        label: 'Matching & assignments',
+        icon: Briefcase,
+        path: '/admin/matching',
+      },
+      {
+        id: 'matching-utilization',
+        label: 'Utilization',
+        icon: ClipboardList,
+        path: '/admin/matching/utilization',
+      },
+      {
+        id: 'roster-centre',
+        label: 'Roster',
+        icon: Calendar,
+        path: '/admin/roster',
+      },
+      {
+        id: 'worker-availability',
+        label: 'Availability',
+        icon: Calendar,
+        path: '/admin/availability',
+      },
+      {
+        id: 'marketplace-insights',
+        label: 'Marketplace insights',
+        icon: LayoutDashboard,
+        path: '/admin/insights',
+      },
+    ],
   },
   {
-    id: 'timesheet',
-    label: 'Care records',
-    icon: Clock,
+    id: 'compliance-quality',
+    label: 'Compliance & quality',
+    icon: ShieldCheck,
     children: [
+      {
+        id: 'worker-compliance',
+        label: 'Worker compliance',
+        icon: ShieldCheck,
+        path: '/admin/compliance/workers',
+      },
+      {
+        id: 'doc-verification',
+        label: 'Document verification',
+        icon: Folder,
+        path: '/admin/compliance/documents',
+      },
+      {
+        id: 'doc-expiry',
+        label: 'Document expiry',
+        icon: Clock,
+        path: '/admin/compliance/document-expiry',
+      },
       { id: 'all-timesheets', label: 'Timesheets', icon: Clock, path: '/time-sheets' },
       {
         id: 'progress-note-reviews',
         label: 'Progress note reviews',
         icon: ClipboardList,
-        path: '/time-sheets?view=progress-notes'
+        path: '/time-sheets?view=progress-notes',
       },
-      { id: 'care-record-compliance', label: 'Compliance', icon: ShieldCheck, path: '/admin/care-record-compliance' },
-      { id: 'care-record-policy', label: 'Policy settings', icon: Settings, path: '/admin/care-record-policy' },
-      { id: 'care-record-logs', label: 'Care record logs', icon: ScrollText, path: '/admin/care-record-logs' },
+      {
+        id: 'care-record-compliance',
+        label: 'Care record compliance',
+        icon: ShieldCheck,
+        path: '/admin/care-record-compliance',
+      },
+      {
+        id: 'care-record-policy',
+        label: 'Care record policy',
+        icon: Settings,
+        path: '/admin/care-record-policy',
+      },
+      {
+        id: 'care-record-logs',
+        label: 'Care record logs',
+        icon: ScrollText,
+        path: '/admin/care-record-logs',
+      },
       {
         id: 'progress-note-templates',
         label: 'Note templates',
         icon: ClipboardList,
         path: '/admin/progress-note-templates',
       },
-    ]
+      { id: 'certification-types', label: 'Certification types', icon: Award, path: '/certification-types' },
+      {
+        id: 'cloudinary-documents',
+        label: 'Cloudinary documents',
+        icon: Cloud,
+        path: '/admin/cleanup-documents',
+      },
+    ],
   },
   {
-    id: 'certifications',
-    label: 'Certifications',
-    icon: Award,
+    id: 'Reference',
+    label: 'References',
+    icon: Library,
     children: [
-      { id: 'certification-types', label: 'Certification Types', icon: Award, path: '/certification-types' }
-    ]
+      { id: 'questionnaire', label: 'Questionnaire', icon: ClipboardList, path: '/admin-reference/questions' },
+      { id: 'allReferences', label: 'All references', icon: ClipboardList, path: '/admin/all-references' },
+    ],
   },
   {
-    id: 'documents',
-    label: 'Document Management',
-    icon: Folder,
+    id: 'governance',
+    label: 'Governance',
+    icon: ShieldCheck,
     children: [
-      { id: 'cloudinary-documents', label: 'Cloudinary Documents', icon: Cloud, path: '/admin/cleanup-documents' }
-    ]
+      {
+        id: 'platform-settings',
+        label: 'Platform settings',
+        icon: Settings,
+        path: '/admin/settings/platform',
+      },
+      {
+        id: 'compliance-requirements',
+        label: 'Compliance requirements',
+        icon: ShieldCheck,
+        path: '/admin/compliance/requirements',
+      },
+      {
+        id: 'consent-versions',
+        label: 'Consent versions',
+        icon: ScrollText,
+        path: '/admin/settings/consent',
+      },
+      {
+        id: 'incidents',
+        label: 'Incidents',
+        icon: ClipboardList,
+        path: '/admin/incidents',
+      },
+      {
+        id: 'platform-audit',
+        label: 'Platform audit',
+        icon: ScrollText,
+        path: '/admin/platform-audit',
+      },
+    ],
   },
   {
     id: 'settings',
-    label: 'Settings',
+    label: 'Administration',
     icon: Settings,
     children: [
       { id: 'general', label: 'General', icon: Settings, path: '/admin/settings/general' },
-      { id: 'security', label: 'Security', icon: ShieldCheck, path: '/admin/settings/security' }
-    ]
-  }
+      { id: 'security', label: 'Security', icon: ShieldCheck, path: '/admin/settings/security' },
+    ],
+  },
 ];
 
 const pathMatchesLocation = (itemPath, { pathname, search }) => {

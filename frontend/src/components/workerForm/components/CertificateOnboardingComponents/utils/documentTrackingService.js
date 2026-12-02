@@ -362,7 +362,21 @@ export const DocumentTrackingService = {
       let loadedCount = 0;
 
       backendDocuments.forEach(doc => {
-        const publicId = doc.documentUrl || doc.publicId;
+        const url = doc.documentUrl || doc.url || '';
+        let publicId = doc.publicId || '';
+        if (!publicId && typeof url === 'string' && url.includes('/upload/')) {
+          try {
+            const afterUpload = url.split('/upload/')[1] || '';
+            const withoutVersion = afterUpload.replace(/^v\d+\//, '');
+            const lastDot = withoutVersion.lastIndexOf('.');
+            publicId = decodeURIComponent(
+              lastDot !== -1 ? withoutVersion.substring(0, lastDot) : withoutVersion,
+            );
+          } catch {
+            publicId = '';
+          }
+        }
+        if (!publicId) publicId = url;
         if (!publicId) {
           console.warn('⚠️ Backend document missing publicId/documentUrl, skipping:', doc);
           return;
@@ -370,7 +384,7 @@ export const DocumentTrackingService = {
 
         tracked[publicId] = {
           publicId,
-          url: doc.documentUrl || doc.url || '',
+          url: url || publicId,
           fileName: doc.fileName || '',
           fileType: doc.fileType || '',
           documentName: doc.documentName || `Document ${publicId}`,

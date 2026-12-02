@@ -372,18 +372,26 @@ const WorkerProfileForm = React.memo(() => {
   }, [jobs]);
 
   const handleUpdateJob = useCallback((index, field, value) => {
+    // Keep edits in local state only. Writing the Zustand store inside setJobs
+    // re-triggers the storedJobs sync + Quill onChange and causes max update depth.
+    // Persist happens on Continue via updateWorkHistory + saveJobs.
     setJobs((prev) => {
       const next = [...prev];
-      next[index] = { ...next[index], [field]: value };
-      updateWorkHistory({ jobs: next });
+      const updated = { ...next[index], [field]: value };
+      if (field === 'currentlyWorking') {
+        updated.current = Boolean(value);
+        if (value) updated.endDate = null;
+      }
+      next[index] = updated;
       return next;
     });
     setJobErrors((prev) => {
       const next = { ...prev };
       delete next[`job${index}_${field}`];
+      if (field === 'currentlyWorking' && value) delete next[`job${index}_endDate`];
       return next;
     });
-  }, [updateWorkHistory]);
+  }, []);
 
   const handleAddJob = useCallback(() => {
     const job = emptyJob();

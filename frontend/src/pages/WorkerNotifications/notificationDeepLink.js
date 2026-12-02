@@ -155,9 +155,10 @@ const byType = {
   },
 
   message: (_n, role) => {
-    if (role === 'client') return '/client/workforce/messages';
+    // Direct client↔worker chat is off — fall back to role home
+    if (role === 'client') return '/client-dashboard';
     if (role === 'admin') return '/admin-dashboard';
-    if (role === 'worker') return '/worker/messages';
+    if (role === 'worker') return '/overview';
     return '/notifications';
   },
 

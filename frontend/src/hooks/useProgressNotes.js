@@ -25,12 +25,13 @@ export const progressNoteKeys = {
   list: (filters) => [...progressNoteKeys.lists(), filters],
   details: () => [...progressNoteKeys.all, 'detail'],
   detail: (id) => [...progressNoteKeys.details(), id],
-  byTimesheet: (timesheetId, page = 1, limit = 10) => [
+  byTimesheet: (timesheetId, page = 1, limit = 10, includeAuditLogs) => [
     ...progressNoteKeys.all,
     'timesheet',
     timesheetId,
     page,
     limit,
+    includeAuditLogs === true ? 'audits' : 'no-audits',
   ],
   audit: (id) => [...progressNoteKeys.all, 'audit', id],
   templates: (filters = {}) => [...progressNoteKeys.all, 'templates', filters],
@@ -43,12 +44,23 @@ const timesheetIdOf = (value) => {
 };
 
 export const useProgressNotesByTimesheet = (timesheetId, options = {}) => {
-  const { page = 1, limit = 10, enabled = true, ...queryOptions } = options;
+  const {
+    page = 1,
+    limit = 10,
+    enabled = true,
+    includeAuditLogs,
+    ...queryOptions
+  } = options;
 
   return useQuery({
-    queryKey: progressNoteKeys.byTimesheet(timesheetId, page, limit),
+    queryKey: progressNoteKeys.byTimesheet(timesheetId, page, limit, includeAuditLogs),
     queryFn: async () => {
-      const response = await fetchProgressNotes({ timesheetId, page, limit });
+      const response = await fetchProgressNotes({
+        timesheetId,
+        page,
+        limit,
+        includeAuditLogs,
+      });
       return response?.data ?? { items: [], total: 0, page: 1, limit, totalPages: 0, auditLogs: [] };
     },
     enabled: Boolean(timesheetId) && enabled,

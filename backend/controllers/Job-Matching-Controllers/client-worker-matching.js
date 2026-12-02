@@ -316,9 +316,26 @@ function sanitizeWorkerData(worker) {
     profileCompleteness: worker.profileCompleteness,
     lastActiveDate: worker.lastActiveDate,
     matchScore: worker.matchScore,
-    matchBreakdown: worker.matchBreakdown
+    matchBreakdown: worker.matchBreakdown,
+    relevanceLabel: worker.relevanceLabel || null,
   };
 }
+
+function relevanceLabelFromScore(score) {
+  const value = Number(score) || 0;
+  if (value >= 80) return 'Excellent match';
+  if (value >= 60) return 'Strong match';
+  if (value >= 40) return 'Good match';
+  if (value >= 20) return 'Fair match';
+  return 'Low match';
+}
+
+const SORT_OPTIONS = [
+  { value: 'relevance', label: 'Best match' },
+  { value: 'rating', label: 'Highest rated' },
+  { value: 'rate', label: 'Hourly rate' },
+  { value: 'newest', label: 'Recently active' },
+];
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONTROLLER METHODS
@@ -408,45 +425,30 @@ exports.getWorkers = async (req, res, next) => {
     // Fallback: Use $or with $regex for profiles without searchText (temporary)
     // ═══════════════════════════════════════════════════════════════════════════════
     
-    let textSearchScore = null;
     let useTextSearch = false;
-    
-    if (search) {
-      // Check if text index exists and profiles have searchText
-      // Try text search first (fastest)
+    const searchTerm = String(search || '').trim();
+
+    if (searchTerm) {
+      // Prefer $text when the index exists; fall back to bounded regex without a probe findOne.
       try {
-        const testSearch = await WorkerProfile.findOne({
-          searchText: { $exists: true }
-        }).select('_id').lean();
-        
-        if (testSearch) {
-          // Text search available - use it!
-          query.$text = { $search: search };
-          textSearchScore = { score: { $meta: 'textScore' } };
-          useTextSearch = true;
-          logger.debug('Using MongoDB text search', { searchTerm: search });
-        } else {
-          // Fallback to regex (temporary, until searchText regenerated)
-          // INCLUDES NAME FIELDS for proper name search support
-          query.$or = [
-            { firstName: { $regex: search, $options: 'i' } },  // ✅ Name search
-            { lastName: { $regex: search, $options: 'i' } },   // ✅ Name search
-            { biography: { $regex: search, $options: 'i' } },
-            { skillTags: { $in: [new RegExp(search, 'i')] } },
-            { 'languages.language': { $regex: search, $options: 'i' } },
-            { 'availability.suburb': { $regex: search, $options: 'i' } }
-          ];
-          logger.warn('Fallback to regex search (with name support) - run regenerate-search-text endpoint', { searchTerm: search });
-        }
+        query.$text = { $search: searchTerm };
+        useTextSearch = true;
+        logger.debug('Using MongoDB text search', { searchTerm });
       } catch (error) {
-        // Text index might not exist yet - fallback to regex with name support
+        useTextSearch = false;
+        logger.warn('Text search unavailable, using regex fallback', { error: error.message });
+      }
+      if (!useTextSearch) {
+        const escaped = searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         query.$or = [
-          { firstName: { $regex: search, $options: 'i' } },  // ✅ Name search
-          { lastName: { $regex: search, $options: 'i' } },   // ✅ Name search
-          { biography: { $regex: search, $options: 'i' } },
-          { skillTags: { $in: [new RegExp(search, 'i')] } }
+          { firstName: { $regex: escaped, $options: 'i' } },
+          { lastName: { $regex: escaped, $options: 'i' } },
+          { biography: { $regex: escaped, $options: 'i' } },
+          { skillTags: { $in: [new RegExp(escaped, 'i')] } },
+          { 'languages.language': { $regex: escaped, $options: 'i' } },
+          { 'availability.suburb': { $regex: escaped, $options: 'i' } },
+          { 'matchIndex.suburb': { $regex: escaped, $options: 'i' } },
         ];
-        logger.warn('Text search failed, using regex fallback with name support', { error: error.message });
       }
     }
     
@@ -535,109 +537,214 @@ exports.getWorkers = async (req, res, next) => {
     }
     
     logger.debug('Worker query built', { query, clientId: clientProfile._id });
-    
+
     // ─────────────────────────────────────────────────────────────
-    // EXECUTE QUERY
+    // SETTINGS + ELIGIBILITY PRE-FILTER (avoid N+1 on cold cache)
     // ─────────────────────────────────────────────────────────────
-    
-    // DEBUG: Count totals to diagnose why search returns 0
-    const debugCounts = {
-      totalWorkers: await WorkerProfile.countDocuments({}),
-      fullyVerified: await WorkerProfile.countDocuments({ 'verificationStatus.overall': 'Fully Verified' }),
-      highCompleteness: await WorkerProfile.countDocuments({ 'profileCompleteness.percentage': { $gte: 80 } }),
-      matchingQuery: await WorkerProfile.countDocuments(query)
-    };
-    logger.info('🔍 Worker Search Debug', debugCounts);
-    
-    // Build the query with text search optimization
-    let queryBuilder = WorkerProfile.find(query)
-      .populate('user', 'firstName lastName profilePicture')
-      .select('-__v -createdAt -updatedAt -searchText'); // Exclude searchText from response
-    
-    // If text search is active, project text score for relevance
-    if (textSearchScore) {
-      queryBuilder = queryBuilder.select(textSearchScore);
+    const {
+      evaluateWorkerEligibility,
+    } = require('../../services/workerComplianceEvaluationService');
+    let enforceBrowse = true;
+    try {
+      const { getSettings } = require('../../services/platformSettingsService');
+      const settings = await getSettings();
+      enforceBrowse = settings?.matching?.enforceEligibilityOnBrowse !== false;
+    } catch {
+      enforceBrowse = true;
     }
-    
-    // Get workers
-    let workers = await queryBuilder
-      .limit(limitNum * 2) // Get extra for scoring and sorting
-      .lean();
-    
-    logger.info(`Found ${workers.length} workers for client ${clientProfile._id}`);
-    
-    // ─────────────────────────────────────────────────────────────
-    // CALCULATE MATCH SCORES
-    // ─────────────────────────────────────────────────────────────
-    
-    workers = workers.map(worker => {
+    const needNdis = String(requireNdisScreening) === 'true';
+    // Prefer cached eligibility in Mongo so browse stays fast even when NDIS is required
+    // (NDIS itself is already constrained via matchIndex.hasNdisScreening above).
+    // Keep uncached workers so they can still be live-evaluated on the current page.
+    if (enforceBrowse) {
+      query.$and = (query.$and || []).concat([
+        {
+          $or: [
+            { 'eligibilitySummary.eligible': true },
+            { eligibilitySummary: { $exists: false } },
+            { 'eligibilitySummary.eligible': null },
+          ],
+        },
+      ]);
+    }
+
+    const sortKey = String(sortBy || 'relevance').toLowerCase();
+    const order = sortOrder === 'asc' ? 1 : -1;
+    let mongoSort = { 'matchIndex.matchabilityScore': -1, lastActiveDate: -1 };
+    if (sortKey === 'rating') {
+      mongoSort = { 'ratings.average': order, lastActiveDate: -1 };
+    } else if (sortKey === 'rate') {
+      mongoSort = { 'matchIndex.expectedHourlyRate': order, expectedHourlyRate: order };
+    } else if (sortKey === 'newest') {
+      mongoSort = { lastActiveDate: -1, _id: -1 };
+    } else if (useTextSearch && searchTerm) {
+      mongoSort = { score: { $meta: 'textScore' }, 'matchIndex.matchabilityScore': -1 };
+    }
+
+    const listSelect = [
+      'user',
+      'firstName',
+      'lastName',
+      'biography',
+      'skillTags',
+      'expectedHourlyRate',
+      'languages',
+      'availability',
+      'matchIndex',
+      'verificationStatus',
+      'ratings',
+      'profileCompleteness',
+      'lastActiveDate',
+      'eligibilitySummary',
+      'workHistory',
+    ].join(' ');
+
+    const runFind = async (activeQuery, withTextMeta) => {
+      let builder = WorkerProfile.find(activeQuery)
+        .select(listSelect)
+        .populate('user', 'firstName lastName profilePicture')
+        .sort(withTextMeta ? mongoSort : (
+          sortKey === 'relevance'
+            ? { 'matchIndex.matchabilityScore': -1, lastActiveDate: -1 }
+            : mongoSort
+        ))
+        .skip(skip)
+        .limit(limitNum)
+        .lean();
+      if (withTextMeta) {
+        builder = builder.select({ score: { $meta: 'textScore' } });
+      }
+      return builder;
+    };
+
+    let workers = [];
+    let total = 0;
+    try {
+      const [count, rows] = await Promise.all([
+        WorkerProfile.countDocuments(query),
+        runFind(query, useTextSearch && searchTerm && sortKey === 'relevance'),
+      ]);
+      total = count;
+      workers = rows;
+    } catch (error) {
+      // Text index missing / bad $text → retry once with regex search
+      if (useTextSearch && searchTerm) {
+        logger.warn('Text search query failed; retrying with regex', { error: error.message });
+        delete query.$text;
+        useTextSearch = false;
+        const escaped = searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        query.$or = [
+          { firstName: { $regex: escaped, $options: 'i' } },
+          { lastName: { $regex: escaped, $options: 'i' } },
+          { biography: { $regex: escaped, $options: 'i' } },
+          { skillTags: { $in: [new RegExp(escaped, 'i')] } },
+          { 'languages.language': { $regex: escaped, $options: 'i' } },
+          { 'availability.suburb': { $regex: escaped, $options: 'i' } },
+          { 'matchIndex.suburb': { $regex: escaped, $options: 'i' } },
+        ];
+        const [count, rows] = await Promise.all([
+          WorkerProfile.countDocuments(query),
+          runFind(query, false),
+        ]);
+        total = count;
+        workers = rows;
+      } else {
+        throw error;
+      }
+    }
+
+    logger.info(`Found ${workers.length}/${total} workers for client ${clientProfile._id}`, {
+      sortBy: sortKey,
+      page: pageNum,
+      limit: limitNum,
+    });
+
+    // Score only the current page (not a 2× over-fetch of the whole pool)
+    workers = workers.map((worker) => {
       const scoreData = calculateMatchScore(clientProfile, worker);
+      const matchScore = scoreData.total;
+      const { score, ...rest } = worker;
       return {
-        ...worker,
-        matchScore: scoreData.total,
-        matchBreakdown: scoreData.breakdown
+        ...rest,
+        matchScore,
+        matchBreakdown: scoreData.breakdown,
+        relevanceLabel: relevanceLabelFromScore(matchScore),
+        textScore: typeof score === 'number' ? score : undefined,
       };
     });
-    
-    // ─────────────────────────────────────────────────────────────
-    // SORT WORKERS
-    // ─────────────────────────────────────────────────────────────
-    
-    if (sortBy === 'relevance') {
-      // If text search is active, use MongoDB text score for relevance
-      // Otherwise, use our custom match score
-      if (useTextSearch && textSearchScore && search) {
-        workers.sort((a, b) => {
-          const scoreA = a.score || 0;
-          const scoreB = b.score || 0;
-          // Primary: MongoDB text score, Secondary: Custom match score
-          if (scoreB !== scoreA) {
-            return scoreB - scoreA;
-          }
-          return b.matchScore - a.matchScore;
-        });
-      } else {
-        workers.sort((a, b) => b.matchScore - a.matchScore);
-      }
-    } else if (sortBy === 'rating') {
-      const order = sortOrder === 'asc' ? 1 : -1;
+
+    if (sortKey === 'relevance') {
       workers.sort((a, b) => {
-        return ((b.ratings?.average || 0) - (a.ratings?.average || 0)) * order;
-      });
-    } else if (sortBy === 'rate') {
-      const order = sortOrder === 'asc' ? 1 : -1;
-      workers.sort((a, b) => {
-        return ((a.expectedHourlyRate || 0) - (b.expectedHourlyRate || 0)) * order;
-      });
-    } else if (sortBy === 'newest') {
-      workers.sort((a, b) => {
-        return new Date(b.lastActiveDate) - new Date(a.lastActiveDate);
+        if (useTextSearch && searchTerm) {
+          const textDiff = (b.textScore || 0) - (a.textScore || 0);
+          if (textDiff !== 0) return textDiff;
+        }
+        return (b.matchScore || 0) - (a.matchScore || 0);
       });
     }
-    
-    // Remove MongoDB text score from response (internal use only)
-    workers = workers.map(w => {
-      const { score, ...worker } = w;
-      return worker;
+
+    // Live eligibility only for page rows that lack a usable cache (or NDIS required)
+    const { mapPool } = require('../../utils/mapPool');
+    const eligibilityResults = await mapPool(workers, 8, async (w) => {
+      const cached = w.eligibilitySummary;
+      const cacheUsable =
+        !needNdis
+        && cached
+        && typeof cached.eligible === 'boolean'
+        && cached.evaluatedAt
+        && Date.now() - new Date(cached.evaluatedAt).getTime() < 24 * 60 * 60 * 1000;
+      if (cacheUsable) {
+        return {
+          id: String(w._id),
+          decision: {
+            eligible: cached.eligible,
+            blockers: (cached.blockerCodes || []).map((code) => ({ code })),
+            warnings: (cached.warningCodes || []).map((code) => ({ code })),
+            dimensions: cached.dimensions || {},
+            policyVersion: cached.policyVersion || 'v1-static',
+            fromCache: true,
+          },
+        };
+      }
+      try {
+        const decision = await evaluateWorkerEligibility({
+          workerProfileId: w._id,
+          requireNdisScreening: needNdis,
+        });
+        return { id: String(w._id), decision };
+      } catch {
+        return { id: String(w._id), decision: null };
+      }
     });
-    
-    // ─────────────────────────────────────────────────────────────
-    // PAGINATION
-    // ─────────────────────────────────────────────────────────────
-    
-    const total = workers.length;
-    const paginatedWorkers = workers.slice(skip, skip + limitNum);
-    
-    // ─────────────────────────────────────────────────────────────
-    // SANITIZE DATA (Remove sensitive info)
-    // ─────────────────────────────────────────────────────────────
-    
-    const sanitizedWorkers = paginatedWorkers.map(sanitizeWorkerData);
-    
-    // ─────────────────────────────────────────────────────────────
-    // RESPONSE
-    // ─────────────────────────────────────────────────────────────
-    
+    const eligibilityById = new Map(eligibilityResults.map((r) => [r.id, r.decision]));
+    workers = workers
+      .map((w) => {
+        const decision = eligibilityById.get(String(w._id));
+        const { textScore, ...rest } = w;
+        return {
+          ...rest,
+          eligibility: decision
+            ? {
+                eligible: decision.eligible,
+                blockers: decision.blockers,
+                warnings: decision.warnings,
+                dimensions: decision.dimensions,
+                policyVersion: decision.policyVersion,
+                fromCache: Boolean(decision.fromCache),
+              }
+            : undefined,
+        };
+      })
+      .filter((w) => (enforceBrowse ? w.eligibility?.eligible !== false : true));
+
+    const sanitizedWorkers = workers.map((w) => {
+      const sanitized = sanitizeWorkerData(w);
+      if (w.eligibility) sanitized.eligibility = w.eligibility;
+      return sanitized;
+    });
+
+    const totalPages = Math.max(1, Math.ceil(total / limitNum));
+
     res.status(200).json({
       success: true,
       results: sanitizedWorkers.length,
@@ -645,26 +752,28 @@ exports.getWorkers = async (req, res, next) => {
         workers: sanitizedWorkers,
         pagination: {
           currentPage: pageNum,
-          totalPages: Math.ceil(total / limitNum),
+          totalPages,
           totalResults: total,
           limit: limitNum,
-          hasNext: (pageNum * limitNum) < total,
-          hasPrev: pageNum > 1
+          hasNext: pageNum < totalPages,
+          hasPrev: pageNum > 1,
         },
         filters: {
           applied: {
-            search: search || null,
-            skills: skills ? skills.split(',') : null,
+            search: searchTerm || null,
+            skills: skills ? skills.split(',').map((s) => s.trim()).filter(Boolean) : null,
             location: location || null,
-            minRating: minRating > 0 ? minRating : null,
-            maxHourlyRate: maxHourlyRate || null
+            minRating: Number(minRating) > 0 ? Number(minRating) : null,
+            maxHourlyRate: maxHourlyRate || null,
+            requireNdisScreening: needNdis || null,
           },
-          sortBy,
-          sortOrder
-        }
-      }
+          sortBy: sortKey,
+          sortOrder,
+          sortOptions: SORT_OPTIONS,
+        },
+      },
     });
-    
+
   } catch (error) {
     logger.error('Get workers error:', {
       error: error.message,

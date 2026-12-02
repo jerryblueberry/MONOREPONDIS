@@ -120,4 +120,6 @@ module.exports = {
   forgotPasswordMail,
   sendReferenceCheckMail,
   sendTeamInviteMail,
+  deliver,
+  sendMail,
 };

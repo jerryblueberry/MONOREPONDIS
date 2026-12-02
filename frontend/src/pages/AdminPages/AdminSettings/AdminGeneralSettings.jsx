@@ -18,8 +18,13 @@ const AdminGeneralSettings = () => {
   return (
     <AdminSettingsShell
       title="General"
-      description="Operations overview for verification, care records, and compliance. Platform email/SMS/API keys are not configured here yet — use the linked queues."
+      description="Operations overview for verification, care records, and compliance. Day-to-day work lives on Operational queues. Platform email/SMS/API keys are not configured here yet."
     >
+      <div className="mb-4">
+        <button type="button" className={actionClass} onClick={() => navigate('/admin/queues')}>
+          Open operational queues
+        </button>
+      </div>
       <section className="grid gap-4 lg:grid-cols-2">
         <RecordCard title="Verification queues">
           {isLoading ? (
@@ -63,12 +68,12 @@ const AdminGeneralSettings = () => {
           )}
         </RecordCard>
 
-        <RecordCard title="Compliance surfaces">
+        <RecordCard title="Compliance & governance">
           <RecordRows
             rows={[
               ['Care record audit logs', 'Timesheet + progress note events'],
-              ['Account activity', 'On user detail — settings & password changes'],
-              ['Client consents', 'Shown on client detail before verify'],
+              ['Platform audit', 'Settings, incidents, consent, requirements'],
+              ['Client consents', 'Registry on Consent versions + client detail'],
             ]}
           />
           <div className="mt-4 flex flex-wrap gap-2">
@@ -78,6 +83,20 @@ const AdminGeneralSettings = () => {
               onClick={() => navigate('/admin/care-record-logs')}
             >
               Open care logs
+            </button>
+            <button
+              type="button"
+              className={actionClass}
+              onClick={() => navigate('/admin/platform-audit')}
+            >
+              Platform audit
+            </button>
+            <button
+              type="button"
+              className={actionClass}
+              onClick={() => navigate('/admin/insights')}
+            >
+              Marketplace insights
             </button>
             <button type="button" className={actionClass} onClick={() => navigate('/admin/users')}>
               All users
@@ -90,19 +109,19 @@ const AdminGeneralSettings = () => {
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="brand" size="lg">Client</Badge>
               <p className="text-body-sm text-fg-secondary">
-                Settings: general, locale, notifications, consents, security
+                Settings: general, locale, notifications, consents, security · workforce applicants
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="gray" size="lg">Worker</Badge>
               <p className="text-body-sm text-fg-secondary">
-                Profile + notifications inbox today — dedicated settings still to ship
+                Profile, jobs, inbox · alert preferences at /worker/settings/notifications
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="success" size="lg">Admin</Badge>
               <p className="text-body-sm text-fg-secondary">
-                This page + security password; ops queues above
+                Queues, compliance, matching, governance, insights (Phases 1–5)
               </p>
             </div>
           </div>

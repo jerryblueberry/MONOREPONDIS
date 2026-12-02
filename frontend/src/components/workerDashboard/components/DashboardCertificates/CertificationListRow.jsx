@@ -4,6 +4,7 @@ import {
   Eye,
   FileText,
   Pencil,
+  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import { Badge } from '../../../ui/badge';
@@ -11,6 +12,7 @@ import {
   certStatusLabel,
   certStatusVariant,
   computeMissingFields,
+  daysRemainingLabel,
   formatCertDate,
   formatFieldLabel,
   getComputedStatus,
@@ -27,9 +29,11 @@ const CertificationListRow = ({
   kind = 'professional',
   onEdit,
   onDelete,
+  onReplace,
   onPreview,
   onEditHover,
   showEdit = true,
+  showReplace = false,
 }) => {
   const title = kind === 'other'
     ? (cert?.certificationTitle || 'Other certification')
@@ -39,9 +43,11 @@ const CertificationListRow = ({
   const docs = Array.isArray(cert?.documents) ? cert.documents : [];
   const expiry = formatCertDate(cert?.expiryDate);
   const issued = formatCertDate(cert?.issuedDate);
+  const remaining = daysRemainingLabel(cert);
   const meta = [
     issued ? `Issued ${issued}` : null,
     expiry ? `Expires ${expiry}` : null,
+    remaining,
   ].filter(Boolean);
 
   return (
@@ -120,6 +126,17 @@ const CertificationListRow = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {showReplace && onReplace ? (
+            <button
+              type="button"
+              aria-label={`Upload replacement for ${title}`}
+              onClick={onReplace}
+              className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-sm px-3 text-body-sm font-medium text-fg-secondary hover:bg-bg-secondary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Replace
+            </button>
+          ) : null}
           {showEdit && onEdit ? (
             <button
               type="button"
@@ -154,9 +171,11 @@ CertificationListRow.propTypes = {
   kind: PropTypes.oneOf(['professional', 'other']),
   onEdit: PropTypes.func,
   onDelete: PropTypes.func,
+  onReplace: PropTypes.func,
   onPreview: PropTypes.func,
   onEditHover: PropTypes.func,
   showEdit: PropTypes.bool,
+  showReplace: PropTypes.bool,
 };
 
 export default CertificationListRow;

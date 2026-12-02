@@ -258,22 +258,21 @@ class AuthService {
       const accessToken = await TokenService.generateAccessToken(user._id);
       const refreshTokenData = await TokenService.generateRefreshToken(req);
 
-      // Clean up expired tokens first
-      user.cleanupRefreshTokens();
-      
-      // Limit to maximum 5 active sessions (for security)
+      // Persist refresh session atomically — avoids VersionError under concurrent logins.
       const MAX_REFRESH_TOKENS = 5;
-      if (user.refreshTokens.length >= MAX_REFRESH_TOKENS) {
-        // Remove oldest tokens if limit exceeded
-        user.refreshTokens = user.refreshTokens
-          .sort((a, b) => b.expires - a.expires) // Sort by expiration (newest first)
-          .slice(0, MAX_REFRESH_TOKENS - 1); // Keep newest tokens, make room for 1 more
-        
-        console.log(`Removed old refresh tokens for user ${user._id}. Keeping newest ${MAX_REFRESH_TOKENS - 1} tokens.`);
+      const now = Date.now();
+      const activeTokens = (user.refreshTokens || [])
+        .filter((t) => t.expires > now)
+        .sort((a, b) => b.expires - a.expires)
+        .slice(0, MAX_REFRESH_TOKENS - 1);
+
+      if ((user.refreshTokens || []).length > activeTokens.length) {
+        console.log(
+          `Removed old refresh tokens for user ${user._id}. Keeping newest ${MAX_REFRESH_TOKENS - 1} tokens.`,
+        );
       }
 
-      // Save refresh token (hashed, with metadata)
-      user.refreshTokens.push({
+      const nextToken = {
         tokenId: refreshTokenData.tokenId,
         tokenHash: refreshTokenData.tokenHash,
         familyId: refreshTokenData.familyId,
@@ -282,15 +281,21 @@ class AuthService {
         deviceInfo: {
           ip: req.ip,
           userAgent: req.headers['user-agent'],
-          deviceId: refreshTokenData.deviceId
-        }
-      });
+          deviceId: refreshTokenData.deviceId,
+        },
+      };
 
-      await user.save({ validateBeforeSave: false });
-
-      // Update last active timestamp
-      user.lastActiveAt = Date.now();
-      await user.save({ validateBeforeSave: false });
+      await User.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            refreshTokens: [...activeTokens, nextToken],
+            lastActiveAt: now,
+          },
+        },
+      );
+      user.refreshTokens = [...activeTokens, nextToken];
+      user.lastActiveAt = now;
 
       req.log?.info('Login successful', { userId: user._id, deviceId: refreshTokenData.deviceId });
 

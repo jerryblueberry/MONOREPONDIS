@@ -441,7 +441,18 @@ const ViewAllClients = () => {
                           </TableCell>
                           <TableCell className={`${cellRule} text-body-sm`}>{locationOf(client)}</TableCell>
                           <TableCell className={cellRule}>
-                            <StatusValue value={client.status} />
+                            <div className="flex flex-col items-start gap-1.5">
+                              <StatusValue value={client.status} />
+                              {client.readiness ? (
+                                <Badge
+                                  size="lg"
+                                  fill="subtle"
+                                  variant={client.readiness.readyForMatching ? 'success' : 'warning'}
+                                >
+                                  {client.readiness.readyForMatching ? 'Match-ready' : 'Not match-ready'}
+                                </Badge>
+                              ) : null}
+                            </div>
                           </TableCell>
                           <TableCell className={cellRule}>
                             <div className="flex min-w-[7rem] items-center gap-2">

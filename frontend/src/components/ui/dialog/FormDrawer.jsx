@@ -5,6 +5,11 @@ import { Dialog, DialogActions, DialogDescription, DialogTitle } from './dialog'
 
 const MOTION = 'transition-transform duration-200 ease-out starting:translate-x-full motion-reduce:transition-none motion-reduce:starting:translate-x-0';
 
+const WIDTH = {
+  default: 'sm:w-[min(36rem,100vw)]',
+  wide: 'sm:w-[min(48rem,100vw)]',
+};
+
 export function FormDrawer({
   open,
   onOpenChange,
@@ -15,6 +20,7 @@ export function FormDrawer({
   banner,
   onClose,
   closeDisabled = false,
+  size = 'default',
 }) {
   const close = () => {
     if (onClose) onClose();
@@ -30,7 +36,8 @@ export function FormDrawer({
           className={cn(
             'fixed z-[1110] flex h-dvh w-full max-w-none flex-col overflow-hidden rounded-none bg-bg-primary shadow-lg',
             'inset-0',
-            'sm:inset-y-0 sm:right-0 sm:left-auto sm:w-[min(36rem,100vw)] sm:border-l sm:border-border-default',
+            'sm:inset-y-0 sm:right-0 sm:left-auto sm:border-l sm:border-border-default',
+            WIDTH[size] || WIDTH.default,
             MOTION,
           )}
         >

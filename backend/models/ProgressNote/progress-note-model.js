@@ -333,9 +333,12 @@ progressNoteSchema.index({ title: 'text', content: 'text', tags: 'text' }, {
   weights: { title: 3, content: 2, tags: 1 },
 });
 progressNoteSchema.index({ workerId: 1, timesheetId: 1, createdAt: -1 });
+progressNoteSchema.index({ timesheetId: 1, createdAt: -1 });
+progressNoteSchema.index({ timesheetId: 1, status: 1, confidentialityLevel: 1, createdAt: -1 });
 progressNoteSchema.index({ timesheetId: 1, status: 1 });
 progressNoteSchema.index({ status: 1, submittedAt: -1 });
 progressNoteSchema.index({ category: 1, incidentSlaDueAt: 1 });
+progressNoteSchema.index({ 'correctionRequests.status': 1, updatedAt: -1 });
 
 module.exports = mongoose.model('ProgressNote', progressNoteSchema);
 module.exports.LOCKED_STATUSES = LOCKED_STATUSES;

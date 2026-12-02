@@ -1,11 +1,19 @@
 import api from './axios';
 
-export const fetchProgressNotes = async ({ timesheetId, workerId, page = 1, limit = 10 }) => {
+export const fetchProgressNotes = async ({
+  timesheetId,
+  workerId,
+  page = 1,
+  limit = 10,
+  includeAuditLogs,
+} = {}) => {
   const response = await api.get(`/progress-note/get/${timesheetId}`, {
     params: {
       ...(workerId ? { workerId } : {}),
       page,
       limit,
+      ...(includeAuditLogs === true ? { includeAuditLogs: 'true' } : {}),
+      ...(includeAuditLogs === false ? { includeAuditLogs: 'false' } : {}),
     },
   });
   return response.data;

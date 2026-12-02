@@ -39,7 +39,8 @@ exports.saveOnboardingProgress = async (userId, step, data) => {
         const nextId = data.CV && typeof data.CV === 'object' ? data.CV.publicId : null;
         const previousId = previous && typeof previous === 'object' ? previous.publicId : null;
         if (previousId && nextId && previousId !== nextId) {
-          await deleteOwnedAsset(previousId, previous.url);
+          // Do not block step save on Cloudinary cleanup.
+          void deleteOwnedAsset(previousId, previous.url).catch(() => {});
         }
         workerProfile.CV = data.CV;
       }

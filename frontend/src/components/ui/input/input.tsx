@@ -6,9 +6,11 @@ import type * as React from "react";
 
 const inputWrapperVariants = cva(
   [
-    "flex w-full items-center gap-2 rounded-sm border border-border-default bg-bg-primary transition-colors",
+    // Field chrome: hairline border + secondary fill at rest.
+    // Focus = one 1px brand border only (no ring, no glow shadow).
+    "flex w-full items-center gap-2 rounded-sm border border-border-default bg-bg-secondary transition-colors",
     "hover:border-border-strong",
-    "focus-within:border-border-brand focus-within:bg-bg-primary focus-within:shadow-none focus-within:ring-0",
+    "focus-within:border-border-brand focus-within:bg-bg-primary focus-within:shadow-none focus-within:ring-0 focus-within:outline-none",
     "has-[:disabled]:border-border-disabled has-[:disabled]:bg-bg-disabled has-[:disabled]:shadow-none",
     "has-[[aria-invalid=true]]:border-border-error",
     "has-[[aria-invalid=true]]:focus-within:border-border-error has-[[aria-invalid=true]]:focus-within:shadow-none has-[[aria-invalid=true]]:focus-within:ring-0",

@@ -5,7 +5,9 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/**/*.test.js",
+    "test:document-expiry": "node --test tests/documentExpiry.test.js",
+    "test:rostering": "node --test tests/rostering.test.js",
     "test:cron": "node scripts/test-cron-jobs.js",
     "test:cron:health": "node scripts/test-cron-jobs.js health",
     "test:cron:update": "node scripts/test-cron-jobs.js update",
@@ -13,7 +15,8 @@
     "test:ip-anonymization": "node scripts/test-ip-anonymization.js",
     "test:care-records": "node scripts/e2e-care-records.js",
     "test:integrity": "node scripts/test-care-record-integrity.js",
-    "test:integrity:db": "node scripts/test-care-record-integrity-db.js"
+    "test:integrity:db": "node scripts/test-care-record-integrity-db.js",
+    "seed:ops": "node scripts/seed-ops-demo.js"
   },
   "keywords": [],
   "author": "",

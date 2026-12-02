@@ -4,15 +4,17 @@ import {
   Bell,
   Briefcase,
   Calendar,
+  CalendarRange,
+  ClipboardList,
   Clock,
   History,
   LayoutDashboard,
   LogOut,
-  MessageSquare,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings,
   ShieldCheck,
-  User
+  User,
 } from 'lucide-react';
 import { Badge } from '../../../ui/badge';
 import { SignOutConfirmDialog } from '../../../common/SignOutConfirmDialog';
@@ -20,17 +22,46 @@ import { useAuth } from '../../../../hooks/useAuth';
 import { useUnreadCount } from '../../../../hooks/useNotifications';
 import { useOnboardingQuery } from '../../../../stores/useOnboardingStore';
 
-const NAV = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard, path: '/overview' },
-  { id: 'profile', label: 'My Profile', icon: User, path: '/my-profile' },
-  { id: 'jobs', label: 'Available Jobs', icon: Briefcase, path: '/available-jobs' },
-  { id: 'schedule', label: 'My Schedule', icon: Calendar, path: '/my-schedule' },
-  { id: 'certifications', label: 'Certifications', icon: ShieldCheck, path: '/my-certifications' },
-  { id: 'workHistory', label: 'Work History', icon: History, path: '/work-history' },
-  { id: 'timesheet', label: 'Time Sheet', icon: Clock, path: '/worker/timesheets' },
-  { id: 'messages', label: 'Messages', icon: MessageSquare, path: '/worker/messages' },
-  { id: 'notifications', label: 'Notifications', icon: Bell, path: '/notifications' }
+const NAV_GROUPS = [
+  {
+    id: 'home',
+    label: null,
+    items: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard, path: '/overview' },
+    ],
+  },
+  {
+    id: 'work',
+    label: 'Work',
+    items: [
+      { id: 'jobs', label: 'Available Jobs', icon: Briefcase, path: '/available-jobs' },
+      { id: 'schedule', label: 'My Schedule', icon: Calendar, path: '/my-schedule' },
+      { id: 'shiftOffers', label: 'Shift Offers', icon: ClipboardList, path: '/worker/shift-offers' },
+      { id: 'myRoster', label: 'My Roster', icon: CalendarRange, path: '/worker/roster' },
+      { id: 'timesheet', label: 'Timesheets', icon: Clock, path: '/worker/timesheets' },
+      // Direct client↔worker chat is off for now
+    ],
+  },
+  {
+    id: 'profile',
+    label: 'Profile',
+    items: [
+      { id: 'profile', label: 'My Profile', icon: User, path: '/my-profile' },
+      { id: 'certifications', label: 'Certifications', icon: ShieldCheck, path: '/my-certifications' },
+      { id: 'workHistory', label: 'Work History', icon: History, path: '/work-history' },
+    ],
+  },
+  {
+    id: 'alerts',
+    label: 'Alerts',
+    items: [
+      { id: 'notifications', label: 'Notifications', icon: Bell, path: '/notifications' },
+      { id: 'notifSettings', label: 'Alert Preferences', icon: Settings, path: '/worker/settings/notifications' },
+    ],
+  },
 ];
+
+const NAV = NAV_GROUPS.flatMap((group) => group.items);
 
 const SIDEBAR_KEY = 'worker-sidebar-collapsed';
 const RAIL_WIDTH = '72px';
@@ -38,12 +69,12 @@ const FULL_WIDTH = '280px';
 
 const itemClass = (selected, compact) =>
   [
-    'flex w-full cursor-pointer items-center rounded-sm py-2 text-left text-body-sm',
+    'flex w-full min-h-10 cursor-pointer items-center rounded-sm text-left text-body-sm transition-colors',
     'focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]',
-    compact ? 'justify-center px-3' : 'gap-3 px-3',
+    compact ? 'justify-center px-3 py-2.5' : 'gap-3 px-3 py-2.5',
     selected
       ? 'bg-bg-brand-subtle font-medium text-fg-brand'
-      : 'text-fg-primary hover:bg-bg-secondary'
+      : 'text-fg-secondary hover:bg-bg-secondary hover:text-fg-primary',
   ].join(' ');
 
 const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true }) => {
@@ -197,44 +228,63 @@ const DashboardSidebar = ({ setActiveTab, modalOpen = false, reserveSpace = true
           </button>
         </div>
 
-        <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-2 [scrollbar-color:var(--border-default)_transparent] [scrollbar-width:thin]">
-          <ul className="flex flex-col gap-0.5">
-            {NAV.map((item) => {
-              const Icon = item.icon;
-              const selected = selectedId === item.id;
-              const isNotifications = item.id === 'notifications';
-              const countLabel = unreadCount > 99 ? '99+' : String(unreadCount);
-              return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    className={itemClass(selected, !showLabels)}
-                    aria-label={
-                      isNotifications && unreadCount > 0
-                        ? `${item.label}, ${unreadCount} unread`
-                        : item.label
-                    }
-                    aria-current={selected ? 'page' : undefined}
-                    title={showLabels ? undefined : item.label}
-                    onClick={() => go(item)}
-                  >
-                    <span className="relative inline-flex shrink-0">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                      {isNotifications && !showLabels && unreadCount > 0 ? (
-                        <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-bg-error-solid" aria-hidden="true" />
-                      ) : null}
-                    </span>
-                    {showLabels && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
-                    {isNotifications && showLabels && unreadCount > 0 ? (
-                      <Badge variant="error" size="lg" className="tabular-nums">
-                        {countLabel}
-                      </Badge>
-                    ) : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+        <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-3 [scrollbar-color:var(--border-default)_transparent] [scrollbar-width:thin]">
+          <div className={`flex flex-col ${showLabels ? 'gap-4' : 'gap-1'}`}>
+            {NAV_GROUPS.map((group) => (
+              <div key={group.id}>
+                {showLabels && group.label ? (
+                  <p className="mb-1.5 px-3 text-body-sm font-medium text-fg-tertiary">
+                    {group.label}
+                  </p>
+                ) : null}
+                {!showLabels && group.id !== 'home' ? (
+                  <div className="mx-auto my-1.5 h-px w-6 bg-border-default" aria-hidden="true" />
+                ) : null}
+                <ul className="flex flex-col gap-0.5">
+                  {group.items.map((item) => {
+                    const Icon = item.icon;
+                    const selected = selectedId === item.id;
+                    const isNotifications = item.id === 'notifications';
+                    const countLabel = unreadCount > 99 ? '99+' : String(unreadCount);
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          className={itemClass(selected, !showLabels)}
+                          aria-label={
+                            isNotifications && unreadCount > 0
+                              ? `${item.label}, ${unreadCount} unread`
+                              : item.label
+                          }
+                          aria-current={selected ? 'page' : undefined}
+                          title={showLabels ? undefined : item.label}
+                          onClick={() => go(item)}
+                        >
+                          <span className="relative inline-flex shrink-0">
+                            <Icon className="h-4 w-4" aria-hidden="true" />
+                            {isNotifications && !showLabels && unreadCount > 0 ? (
+                              <span
+                                className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-bg-error-solid"
+                                aria-hidden="true"
+                              />
+                            ) : null}
+                          </span>
+                          {showLabels ? (
+                            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                          ) : null}
+                          {isNotifications && showLabels && unreadCount > 0 ? (
+                            <Badge variant="error" size="lg" className="tabular-nums">
+                              {countLabel}
+                            </Badge>
+                          ) : null}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         </nav>
 
         <div className="border-t border-border-default p-3">

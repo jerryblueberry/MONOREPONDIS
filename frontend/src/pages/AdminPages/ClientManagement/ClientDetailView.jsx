@@ -13,6 +13,7 @@ import {
 } from '../../../components/admin/RecordCard';
 import { Badge } from '../../../components/ui/badge';
 import { getClientDisplayName } from '../../../utils/clientDisplayName';
+import { formatClientDocumentMeta } from '../../../lib/clientDocuments/formatClientDocumentMeta';
 
 const STATUS_OPTIONS = [
   { value: 'draft', label: 'Draft' },
@@ -79,6 +80,45 @@ const ClientDetailView = ({
       />
 
       <section className="grid gap-4 lg:grid-cols-2">
+        {client?.readiness ? (
+          <RecordCard title="Matching readiness">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Badge
+                variant={client.readiness.readyForMatching ? 'success' : 'warning'}
+                size="lg"
+              >
+                {client.readiness.readyForMatching ? 'Ready for matching' : 'Not ready'}
+              </Badge>
+              <span className="text-body-sm text-fg-secondary">
+                Policy {client.readiness.policyVersion || 'v1-static'}
+              </span>
+            </div>
+            <RecordRows
+              rows={[
+                ['Profile complete', client.readiness.flags?.profileComplete ? 'Yes' : 'No'],
+                ['Consents current', client.readiness.flags?.consentsCurrent ? 'Yes' : 'No'],
+                ['Support requirements', client.readiness.flags?.supportRequirementsPresent ? 'Yes' : 'No'],
+                ['Admin approved', client.readiness.flags?.adminApproved ? 'Yes' : 'No'],
+                ['Documents OK', client.readiness.flags?.documentsOk ? 'Yes' : 'No'],
+              ]}
+            />
+            {(client.readiness.blockers || []).length > 0 ? (
+              <ul className="mt-3 list-disc space-y-1 pl-5 text-body-sm text-fg-error">
+                {client.readiness.blockers.map((b) => (
+                  <li key={b.code}>{b.reason || b.code}</li>
+                ))}
+              </ul>
+            ) : null}
+            {(client.readiness.warnings || []).length > 0 ? (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-body-sm text-fg-warning">
+                {client.readiness.warnings.map((w) => (
+                  <li key={w.code}>{w.reason || w.code}</li>
+                ))}
+              </ul>
+            ) : null}
+          </RecordCard>
+        ) : null}
+
         <RecordCard title="Status">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <StatusValue value={client?.status} />
@@ -251,7 +291,9 @@ const ClientDetailView = ({
             <p className="text-body-sm text-fg-secondary">No documents uploaded.</p>
           ) : (
             <ul className="divide-y divide-border-default">
-              {(client.documents || []).map((doc) => (
+              {(client.documents || []).map((doc) => {
+                const metaLine = formatClientDocumentMeta(doc)
+                return (
                 <li key={doc._id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
                     <p className="text-body-md text-fg-primary">{doc.title || doc.fileName || 'Document'}</p>
@@ -259,6 +301,9 @@ const ClientDetailView = ({
                       {labelOf(doc.type)} · {doc.verified ? 'Verified' : 'Pending'}
                       {doc.expiresAt ? ` · expires ${formatWhen(doc.expiresAt)}` : ''}
                     </p>
+                    {metaLine ? (
+                      <p className="mt-0.5 text-body-sm text-fg-secondary">{metaLine}</p>
+                    ) : null}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {doc.url ? (
@@ -283,7 +328,8 @@ const ClientDetailView = ({
                     ) : null}
                   </div>
                 </li>
-              ))}
+                )
+              })}
             </ul>
           )}
         </RecordCard>

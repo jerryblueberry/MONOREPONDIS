@@ -15,6 +15,10 @@ import HealthInformation from '../../components/workerForm/HealthInformation';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { getCurrentUser } from '../../api/auth';
 import WorkerNavbar from '../../components/Navbar/WorkerNavbar';
+import {
+  getConsecutiveCompletedStepIds,
+  getOrderedOnboardingProgress,
+} from '../../utils/onboardingSteps';
 
 const Onboarding = () => {
   const navigate = useNavigate();
@@ -70,33 +74,14 @@ const Onboarding = () => {
     store.checkPersistence();
   }, []);
 
-  // Calculate completed steps and next available step
+  // Ordered progress only — later sections cannot count as complete while earlier ones are open.
   const { completedSteps, nextAvailableStep } = useMemo(() => {
-    const steps = [];
-    let nextStep = 1;
-
-    if (profileCompleteness.completedSections.basicInfo && profileCompleteness.completedSections.workHistory) {
-      steps.push(1);
-      nextStep = 2;
-    }
-    if (profileCompleteness.completedSections.availability) {
-      steps.push(2);
-      nextStep = 3;
-    }
-    if (profileCompleteness.completedSections.references) {
-      steps.push(3);
-      nextStep = 4;
-    }
-    if (profileCompleteness.completedSections.certifications) {
-      steps.push(4);
-      nextStep = 5;
-    }
-    if (profileCompleteness.completedSections.healthInformation) {
-      steps.push(5);
-      nextStep = 6;
-    }
-
-    return { completedSteps: steps, nextAvailableStep: nextStep };
+    const sections = profileCompleteness?.completedSections || {};
+    const progress = getOrderedOnboardingProgress(sections);
+    return {
+      completedSteps: getConsecutiveCompletedStepIds(sections),
+      nextAvailableStep: progress.isComplete ? 6 : (progress.nextStep || 1),
+    };
   }, [profileCompleteness]);
 
   // Error handling

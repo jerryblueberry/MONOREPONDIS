@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import PropTypes from 'prop-types';
 import UpcomingHolidayDatePicker from '../../AvailabilityComponent/DatePicker/UpcomingHolidayDatePicker';
-import { FormDialog } from '../../ui/dialog/FormDialog';
+import { FormDrawer } from '../../ui/dialog';
 import { Button } from '../../ui/button/button';
 import { Input } from '../../ui/input/input';
 
@@ -13,6 +13,10 @@ const notesClassName = [
   'disabled:cursor-not-allowed disabled:border-border-disabled disabled:bg-bg-disabled disabled:text-fg-disabled',
 ].join(' ');
 
+/**
+ * Add / edit time off — FormDrawer (full-screen mobile, right panel from sm+).
+ * Same shell as cert / reference editors for design consistency.
+ */
 const HolidayDialog = ({
   open,
   onClose,
@@ -33,21 +37,24 @@ const HolidayDialog = ({
   const canSave = Boolean(newHoliday.startDate && newHoliday.endDate) && !isCreating;
 
   const handleClose = () => {
+    if (isCreating) return;
     onClose();
     setEditingHoliday(null);
   };
 
   return (
-    <FormDialog
+    <FormDrawer
       open={open}
-      onOpenChange={(next) => { if (!next) handleClose(); }}
+      onOpenChange={(next) => {
+        if (!next) handleClose();
+      }}
       onClose={handleClose}
-      size="wide"
+      closeDisabled={isCreating}
+      size="default"
       title={editingHoliday ? 'Edit time off' : 'Add time off'}
       description="Block dates when you are unavailable."
-      closeDisabled={isCreating}
       footer={(
-        <div className="grid w-full grid-cols-2 gap-3 sm:ml-auto sm:flex sm:w-auto sm:shrink-0">
+        <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button
             type="button"
             variant="secondary"
@@ -83,6 +90,7 @@ const HolidayDialog = ({
             value={newHoliday.name}
             placeholder="e.g. Family vacation"
             autoComplete="off"
+            disabled={isCreating}
             className="mt-1.5 w-full bg-bg-secondary focus-within:bg-bg-primary"
             onChange={(event) => {
               setNewHoliday({ ...newHoliday, name: event.target.value });
@@ -114,6 +122,7 @@ const HolidayDialog = ({
             value={newHoliday.description}
             rows={3}
             placeholder="Any additional details"
+            disabled={isCreating}
             className={notesClassName}
             onChange={(event) => setNewHoliday({ ...newHoliday, description: event.target.value })}
           />
@@ -125,7 +134,7 @@ const HolidayDialog = ({
           </p>
         ) : null}
       </div>
-    </FormDialog>
+    </FormDrawer>
   );
 };
 

@@ -28,6 +28,14 @@ const CLOUDINARY_UPLOAD_PRESET = 'Certificate(Saas)';
 const CLOUDINARY_FOLDER = 'SAAS(Support Worker)';
 const API_URL = '/onboarding';
 
+/** Warm dashboard cache without blocking step continue / nextStep. */
+const scheduleOverviewRefresh = (client, options = { invalidateOnboarding: false }) => {
+  if (!client) return;
+  void import('../hooks/useOverview')
+    .then(({ refreshWorkerOverview }) => refreshWorkerOverview(client, options))
+    .catch(() => {});
+};
+
 // API functions that can be used both internally and externally
 export const onboardingApi = {
   fetchOnboardingProgress: async () => {
@@ -49,9 +57,9 @@ export const onboardingApi = {
   },
 
   saveCertificationsStep: async (certificationsData) => {
-    // Updated to match the controller requirements
+    // onboarding=true → slim completeness response (faster wizard continue)
     const response = await api.post(
-      `${API_URL}/step/certifications`,
+      `${API_URL}/step/certifications?onboarding=true`,
       certificationsData
     );
     return response.data;
@@ -278,13 +286,14 @@ const useOnboardingStore = create(
 
           const trackedDocs = state.documentTracking.trackedDocuments;
           const documents = Object.values(trackedDocs).map(doc => ({
-            documentName: doc.documentName || `Document ${doc.publicId}`,
+            documentName: doc.documentName || doc.fileName || `Document ${doc.publicId}`,
             documentType: doc.documentType || 'Support Worker',
-            documentUrl: doc.publicId,
+            // Always prefer the full Cloudinary URL — publicId alone is not fetchable
+            documentUrl: doc.url || doc.documentUrl || doc.publicId,
             publicId: doc.publicId,
             fileName: doc.fileName || '',
             fileType: doc.fileType || '',
-            uploadDate: doc.trackedAt || new Date(),
+            uploadDate: doc.trackedAt || doc.uploadedAt || new Date(),
             isVerified: false,
             additionalInfo: doc.additionalInfo || {}
           }));
@@ -323,19 +332,36 @@ const useOnboardingStore = create(
             const trackedDocs = {};
             
             documents.forEach(doc => {
-              if (doc.documentUrl) {
-                trackedDocs[doc.documentUrl] = {
-                  publicId: doc.documentUrl,
-                  documentName: doc.documentName,
-                  documentType: doc.documentType,
-                  fileName: doc.fileName,
-                  fileType: doc.fileType,
-                  url: doc.documentUrl, // Add URL for consistency
-                  trackedAt: doc.uploadDate,
-                  isUsed: doc.isUsed || false,
-                  additionalInfo: doc.additionalInfo || {}
-                };
+              const url = doc.documentUrl || doc.url || '';
+              if (!url && !doc.publicId) return;
+
+              let publicId = doc.publicId || '';
+              if (!publicId && typeof url === 'string' && url.includes('/upload/')) {
+                try {
+                  const afterUpload = url.split('/upload/')[1] || '';
+                  const withoutVersion = afterUpload.replace(/^v\d+\//, '');
+                  const lastDot = withoutVersion.lastIndexOf('.');
+                  publicId = lastDot !== -1
+                    ? withoutVersion.substring(0, lastDot)
+                    : withoutVersion;
+                  publicId = decodeURIComponent(publicId);
+                } catch {
+                  publicId = url;
+                }
               }
+              if (!publicId) publicId = url;
+
+              trackedDocs[publicId] = {
+                publicId,
+                documentName: doc.documentName,
+                documentType: doc.documentType,
+                fileName: doc.fileName,
+                fileType: doc.fileType,
+                url: url || publicId,
+                trackedAt: doc.uploadDate,
+                isUsed: doc.isUsed || false,
+                additionalInfo: doc.additionalInfo || {}
+              };
             });
 
             set((state) => ({
@@ -1091,8 +1117,7 @@ const useOnboardingStore = create(
           const data = await onboardingApi.completeOnboarding();
 
           if (data.success) {
-            const { refreshWorkerOverview } = await import('../hooks/useOverview');
-            await refreshWorkerOverview(queryClient);
+            scheduleOverviewRefresh(queryClient, { invalidateOnboarding: false });
             get().resetStore();
           }
           return data;
@@ -1212,13 +1237,12 @@ export const useProfileMutation = (options = {}) => {
         CV: dataToSend.CV || null, // Include CV in step 1
       });
     },
-    onSuccess: async (data) => {
+    onSuccess: (data) => {
       if (data.success) {
         const { updateProfileCompleteness, nextStep } =
           useOnboardingStore.getState();
         updateProfileCompleteness(data.data);
-        const { refreshWorkerOverview } = await import('../hooks/useOverview');
-        await refreshWorkerOverview(queryClient);
+        scheduleOverviewRefresh(queryClient);
         if (advanceStep) nextStep();
       }
     },
@@ -1259,14 +1283,13 @@ export const useAvailabilityMutation = (options = {}) => {
         },
       });
     },
-    onSuccess: async (data) => {
+    onSuccess: (data) => {
       if (data.success) {
         // Direct access to actions
         const { updateProfileCompleteness, nextStep } =
           useOnboardingStore.getState();
         updateProfileCompleteness(data.data);
-        const { refreshWorkerOverview } = await import('../hooks/useOverview');
-        await refreshWorkerOverview(queryClient);
+        scheduleOverviewRefresh(queryClient);
         if (advanceStep) nextStep();
       }
     },
@@ -1357,15 +1380,14 @@ export const useCertificationsMutation = () => {
         throw new Error(error.message || 'Failed to save certifications');
       }
     },
-    onSuccess: async (data) => {
+    onSuccess: (data) => {
       if (data.success) {
         // Robustly extract profileCompleteness from backend response
         const profileCompleteness = data.data?.profileCompletion || data.data?.profileCompleteness;
         if (profileCompleteness) {
           useOnboardingStore.getState().updateProfileCompleteness({ profileCompletion: profileCompleteness });
         }
-        const { refreshWorkerOverview } = await import('../hooks/useOverview');
-        await refreshWorkerOverview(queryClient);
+        scheduleOverviewRefresh(queryClient);
         useOnboardingStore.getState().nextStep();
       }
     },
@@ -1514,11 +1536,10 @@ export const useWorkHistoryMutation = (options = {}) => {
         throw new Error(error.message || 'Failed to save work history');
       }
     },
-    onSuccess: async (data) => {
+    onSuccess: (data) => {
       const { updateProfileCompleteness } = useOnboardingStore.getState();
       updateProfileCompleteness(data.data);
-      const { refreshWorkerOverview } = await import('../hooks/useOverview');
-      await refreshWorkerOverview(queryClient);
+      scheduleOverviewRefresh(queryClient);
     },
     onError: (error) => {
       toast.error(error.message, {
@@ -1607,9 +1628,8 @@ export const useCompleteOnboardingMutation = () => {
       }
       // Don't reset the store right away, wait for redirect
       useOnboardingStore.setState({ onboardingCompleted: true });
-      // Warm overview only — skip resume invalidate; user is leaving onboarding.
-      const { refreshWorkerOverview } = await import('../hooks/useOverview');
-      await refreshWorkerOverview(queryClient, { invalidateOnboarding: false });
+      // Warm overview in background — user is leaving onboarding.
+      scheduleOverviewRefresh(queryClient, { invalidateOnboarding: false });
     },
     onError: (error) => {
       // This will show the toast for both network errors and our business logic errors
