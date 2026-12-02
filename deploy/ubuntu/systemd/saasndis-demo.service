@@ -1,0 +1,23 @@
+[Unit]
+Description=SAASNDIS demo: frontend + API behind a Cloudflare tunnel
+After=network-online.target saasndis-ocr.service
+Wants=network-online.target saasndis-ocr.service
+
+[Service]
+Type=simple
+User=sajankoirala
+Group=sajankoirala
+WorkingDirectory=/opt/saasndis/app
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=DEMO_LOG_DIR=/var/log/saasndis
+Environment=OCR_DIR=/opt/ocr/app
+ExecStart=/bin/bash /opt/saasndis/app/scripts/demo-share.sh
+# The launcher exits when any core process dies; systemd restarts it with a fresh tunnel URL.
+Restart=always
+RestartSec=15
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

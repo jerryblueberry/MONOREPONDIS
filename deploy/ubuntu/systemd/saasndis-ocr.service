@@ -1,0 +1,21 @@
+[Unit]
+Description=AecusCare OCR API (loopback only)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sajankoirala
+Group=sajankoirala
+WorkingDirectory=/opt/ocr/app
+Environment=PATH=/home/sajankoirala/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/ocr/app/scripts/run-local.sh
+Restart=always
+RestartSec=10
+# Keep logs in the journal: journalctl -u saasndis-ocr -f
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

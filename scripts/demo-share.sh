@@ -33,7 +33,8 @@ STARTED_PIDS=""
 mkdir -p "$LOG_DIR"
 # Keep logs bounded: truncate anything over ~5 MB from a previous run.
 for f in "$LOG_DIR"/*.log; do
-  [ -f "$f" ] && [ "$(stat -f %z "$f")" -gt 5242880 ] && : >"$f"
+  # BSD stat (macOS) and GNU stat (Linux) differ
+  [ -f "$f" ] && [ "$(stat -c %s "$f" 2>/dev/null || stat -f %z "$f")" -gt 5242880 ] && : >"$f"
 done
 
 log() { printf '[demo %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
@@ -66,9 +67,11 @@ port_open "$API_PORT" && fail "Port $API_PORT is busy. Free it: lsof -nP -iTCP:$
 port_open "$WEB_PORT" && fail "Port $WEB_PORT is busy. Free it: lsof -nP -iTCP:$WEB_PORT -sTCP:LISTEN"
 [ -f "$ROOT/backend/.env" ] || fail "backend/.env missing (copy backend/.env.example)"
 
-# --- keep the Mac awake while the demo runs (display may still sleep) --------
-caffeinate -i -s -w $$ >/dev/null 2>&1 &
-STARTED_PIDS="$STARTED_PIDS $!"
+# --- keep the host awake while the demo runs (macOS only; Linux servers stay up anyway) ---
+if command -v caffeinate >/dev/null 2>&1; then
+  caffeinate -i -s -w $$ >/dev/null 2>&1 &
+  STARTED_PIDS="$STARTED_PIDS $!"
+fi
 
 # --- OCR: reuse if up, else start via the OCR repo's own runner ---------------
 if port_open "$OCR_PORT"; then
