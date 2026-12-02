@@ -48,6 +48,8 @@ const TimesheetProgressNote = ({ timesheet, onEdit, canMutate = true }) => {
   const { data, isLoading, isError, error, isFetching } = useProgressNotesByTimesheet(timesheetId, {
     page,
     limit,
+    // Activity panel is worker/admin-facing; clients skip the audit round-trip.
+    includeAuditLogs: canMutate,
   });
 
   const archiveMutation = useArchiveProgressNote();
@@ -304,15 +306,17 @@ const TimesheetProgressNote = ({ timesheet, onEdit, canMutate = true }) => {
         </div>
       ) : null}
 
-      <div className="border-t border-border-default pt-5">
-        <p className="text-body-md font-medium text-fg-primary">Activity</p>
-        <p className="mt-1 text-body-sm text-fg-secondary">
-          Create, submit, update, addendum, and archive events for notes on this timesheet.
-        </p>
-        <div className="mt-4">
-          <TimesheetandNoteAuditLog auditLogs={auditLogs} />
+      {canMutate ? (
+        <div className="border-t border-border-default pt-5">
+          <p className="text-body-md font-medium text-fg-primary">Activity</p>
+          <p className="mt-1 text-body-sm text-fg-secondary">
+            Create, submit, update, addendum, and archive events for notes on this timesheet.
+          </p>
+          <div className="mt-4">
+            <TimesheetandNoteAuditLog auditLogs={auditLogs} />
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <FormDialog
         open={Boolean(addendumNote)}

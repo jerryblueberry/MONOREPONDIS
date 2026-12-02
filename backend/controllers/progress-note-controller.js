@@ -47,6 +47,7 @@ exports.getProgressNotesByTimesheet = async (req, res) => {
       page: req.query.page,
       limit: req.query.limit,
       workerId: req.query.workerId,
+      includeAuditLogs: req.query.includeAuditLogs,
     });
     return res.status(200).json(new ApiResponse(200, 'Progress notes fetched', data));
   } catch (error) {
@@ -141,6 +142,35 @@ exports.reviewProgressNote = async (req, res) => {
     return res.status(200).json(new ApiResponse(200, 'Progress note reviewed', note));
   } catch (error) {
     return sendServiceError(res, error);
+  }
+};
+
+exports.listOpenCorrectionRequests = async (req, res) => {
+  try {
+    const data = await ProgressNoteService.listOpenCorrectionRequests(req.user, {
+      page: req.query.page,
+      limit: req.query.limit,
+    });
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    throw error;
+  }
+};
+
+exports.resolveCorrectionRequest = async (req, res) => {
+  try {
+    const data = await ProgressNoteService.resolveCorrectionRequest(
+      req.user,
+      req.params.id,
+      req.params.requestId,
+      {
+        decision: req.body.decision,
+        note: req.body.note,
+      },
+    );
+    res.status(200).json({ status: 'success', data });
+  } catch (error) {
+    throw error;
   }
 };
 

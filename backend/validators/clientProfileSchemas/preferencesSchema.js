@@ -20,6 +20,7 @@ const {
 	DIETARY_RESTRICTIONS,
 } = require('./constants');
 const { optionalDateSchema } = require('./sharedSchemas');
+const { normalizeAvailability } = require('./normalizeAvailability');
 
 /**
  * Worker preferences schema
@@ -34,16 +35,19 @@ const workerPreferencesSchema = z
 	.optional();
 
 /**
- * Availability schema
+ * Availability schema — multi slot per day, normalized (unique day, ordered slots).
  */
-const availabilitySchema = z
-	.array(
-		z.object({
-			day: z.enum(DAYS),
-			timeSlots: z.array(z.enum(TIME_SLOTS)),
-		})
-	)
-	.optional();
+const availabilitySchema = z.preprocess(
+	normalizeAvailability,
+	z
+		.array(
+			z.object({
+				day: z.enum(DAYS),
+				timeSlots: z.array(z.enum(TIME_SLOTS)).min(1),
+			}),
+		)
+		.optional(),
+);
 
 /**
  * Dietary requirements schema
@@ -193,5 +197,6 @@ module.exports = {
 	availabilitySchema,
 	culturalPreferencesSchema,
 	serviceDeliverySchema,
+	normalizeAvailability,
 };
 

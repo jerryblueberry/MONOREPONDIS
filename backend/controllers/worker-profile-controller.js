@@ -40,6 +40,7 @@ const emptyProfileStatus = () => ({
 });
 
 const emptyOverview = () => ({
+  onboardingComplete: false,
   verificationStatus: emptyProfileStatus().verificationStatus,
   profileCompleteness: 0,
   profileCompletenessDetail: {
@@ -229,6 +230,11 @@ exports.getOverview = asyncHandler(async (req, res) => {
       .select([
         'verificationStatus',
         'profileCompleteness',
+        'onboardingComplete',
+        // Required for hasMandatoryCertifications during applyFreshCompleteness —
+        // omitting residencyStatus falsely marks certifications incomplete and
+        // persists that downgrade back to Mongo on every overview hit.
+        'residencyStatus',
         'certifications.verificationStatus',
         'certifications.rejectionReason',
         'certifications.expiryDate',
@@ -509,6 +515,13 @@ exports.getOverview = asyncHandler(async (req, res) => {
       message: 'Some certifications need attention.',
       href: '/my-certifications',
     });
+  } else if ((certStats.pending || 0) > 0) {
+    alerts.push({
+      type: 'cert_issue',
+      priority: 'medium',
+      message: `${certStats.pending} certification${certStats.pending === 1 ? '' : 's'} awaiting review.`,
+      href: '/my-certifications',
+    });
   } else if (expiringCandidates.length > 0) {
     alerts.push({
       type: 'cert_expiry',
@@ -550,6 +563,7 @@ exports.getOverview = asyncHandler(async (req, res) => {
   };
 
   const payload = {
+    onboardingComplete: Boolean(profile.onboardingComplete),
     verificationStatus: verificationDetail,
     profileCompleteness: percentage,
     profileCompletenessDetail: {
@@ -994,13 +1008,11 @@ exports.saveWorkHistoryStep = asyncHandler(async(req, res) => {
     const updatedProfile = await saveOnboardingProgress(req.user._id, 2, payload);
 
     if (hasReferences) {
-      try {
-        const { ReferenceCheckManager } = require('../helpers/worker-reference-helper');
-        await ReferenceCheckManager.syncReferencesFromProfile(updatedProfile, null);
-        req.log?.debug('References auto-synced to WorkerReference collection');
-      } catch (error) {
-        req.log?.warn('Failed to auto-sync references:', error.message);
-      }
+      // Respond after profile save; sync reference-check docs in the background.
+      const { ReferenceCheckManager } = require('../helpers/worker-reference-helper');
+      void ReferenceCheckManager.syncReferencesFromProfile(updatedProfile, null)
+        .then(() => req.log?.debug('References auto-synced to WorkerReference collection'))
+        .catch((error) => req.log?.warn('Failed to auto-sync references:', error.message));
     }
 
     const nextStep = nextOnboardingStep(updatedProfile.profileCompleteness?.completedSections || {});
@@ -1572,21 +1584,7 @@ exports.saveCertificationStep = asyncHandler(async(req, res) => {
         }
       }
     }
-    // Process and save certifications
-    workerProfile.residencyStatus = residencyStatus;
-    // Remove existing certs of same types
-    const incomingTypes = certifications.map(c => {
-      return typeof c.certificationType === 'object' && c.certificationType._id
-        ? c.certificationType._id.toString() 
-        : c.certificationType.toString();
-    });
-    workerProfile.certifications = workerProfile.certifications.filter(c => {
-      const existingCertTypeId = typeof c.certificationType === 'object' && c.certificationType._id 
-        ? c.certificationType._id.toString() 
-        : c.certificationType.toString();
-      return !incomingTypes.includes(existingCertTypeId);
-    });
-    workerProfile.certifications.push(...certifications.map(c => ({
+    const mappedCertifications = certifications.map(c => ({
       certificationType: c.certificationType._id || c.certificationType,
       number: c.number,
       issuer: c.issuer,
@@ -1602,19 +1600,30 @@ exports.saveCertificationStep = asyncHandler(async(req, res) => {
       workerScreeningId: c.workerScreeningId,
       dateOfCompletion: c.dateOfCompletion,
       policeRefNo: c.policeRefNo,
-      insuranceType: c.insuranceType, // Save insuranceType
+      insuranceType: c.insuranceType,
       documents: c.documents || [],
       verificationStatus: 'Pending'
-    })));
+    }));
 
+    // Onboarding wizard: slim save + completeness payload only (no full profile JSON).
     if (req.query.onboarding === 'true') {
+      const existing = Array.isArray(workerProfile.certifications)
+        ? workerProfile.certifications
+        : [];
+      const incomingTypes = new Set(
+        mappedCertifications.map((c) => String(c.certificationType)),
+      );
+      const kept = existing.filter((c) => {
+        const typeId = c.certificationType?._id || c.certificationType;
+        return !incomingTypes.has(String(typeId));
+      });
       const updatedProfile = await saveOnboardingProgress(
         req.user._id,
         4,
         {
-          certifications: workerProfile.certifications,
-          residencyStatus: residencyStatus,
-        }
+          certifications: [...kept, ...mappedCertifications],
+          residencyStatus,
+        },
       );
       return res.json({
         success: true,
@@ -1622,10 +1631,21 @@ exports.saveCertificationStep = asyncHandler(async(req, res) => {
           profileCompletion: updatedProfile.profileCompleteness,
           matchabilityScore: updatedProfile.matchIndex?.matchabilityScore ?? 0,
           step: 4,
-          nextStep: 5
-        }
+          nextStep: 5,
+        },
       });
     }
+
+    // Process and save certifications (dashboard / non-wizard)
+    workerProfile.residencyStatus = residencyStatus;
+    const incomingTypes = mappedCertifications.map((c) => String(c.certificationType));
+    workerProfile.certifications = workerProfile.certifications.filter((c) => {
+      const existingCertTypeId = typeof c.certificationType === 'object' && c.certificationType._id
+        ? c.certificationType._id.toString()
+        : c.certificationType.toString();
+      return !incomingTypes.includes(existingCertTypeId);
+    });
+    workerProfile.certifications.push(...mappedCertifications);
 
     // Document.save runs mandatory-cert pre-save + match index rebuild
     await workerProfile.save();
@@ -2188,6 +2208,9 @@ exports.completeOnboarding = asyncHandler(async(req, res) => {
     profile.onboardingComplete = true;
     await profile.save();
 
+    // Keep User.onboardingStep in sync with profile completion (legacy coarse tracker).
+    await User.findByIdAndUpdate(userId, { onboardingStep: 'complete' });
+
     // Drop warm overview so the dashboard cannot keep serving pre-complete KPIs.
     invalidateOverviewCache(userId);
 
@@ -2275,6 +2298,18 @@ const applyFreshCompleteness = async (profile) => {
   if (!profile) return profile;
   const fresh = await WorkerProfile.calculateProfileCompletenessAsync(profile);
   const stored = profile.profileCompleteness || {};
+
+  // Never persist a certifications downgrade caused by a partial projection
+  // (e.g. overview select missing residencyStatus → hasMandatoryCertifications false).
+  const storedCerts = stored.completedSections?.certifications === true;
+  const freshCerts = fresh.completedSections?.certifications === true;
+  if (storedCerts && !freshCerts && !profile.residencyStatus) {
+    fresh.completedSections.certifications = true;
+    fresh.percentage = Math.round(
+      (Object.values(fresh.completedSections).filter(Boolean).length / 6) * 100,
+    );
+  }
+
   const changed = stored.percentage !== fresh.percentage
     || JSON.stringify(stored.completedSections || {}) !== JSON.stringify(fresh.completedSections);
   profile.profileCompleteness = {

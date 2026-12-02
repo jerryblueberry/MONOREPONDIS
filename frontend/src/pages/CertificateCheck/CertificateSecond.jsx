@@ -55,10 +55,13 @@ import useOnboardingStore, { useCertificationsMutation, useOtherCertificatesMuta
 import { useOnboardingQuery } from '../../stores/useOnboardingStore';
 import DocumentPreview from '../../components/workerForm/Modals/DocumentPreview';
 import { toast } from 'react-hot-toast';
-import api from '../../api/axios';
+import api, { updateCertificationByType } from '../../api/axios';
 import { deleteCloudinaryImage } from '../../api/cloudinary';
+import { useQueryClient } from '@tanstack/react-query';
 import { processCertificationDocument } from '../../api/documentOcr';
 import { mapOcrResponseToFormPatch } from '../../lib/documentOcr/mapOcrToCertFields';
+import { expandOcrTargetFields } from '../../lib/documentOcr/expandOcrTargetFields';
+import { summarizeOcrReview } from '../../lib/documentOcr/ocrReview';
 import { NATIONALITIES } from '../../utils/constants';
 import { stableSerialize } from '../../utils/onboardingDirty';
 import RenderEducationFields from '../../components/WorkerCertificateOnboarding/RenderEducationFields';
@@ -83,9 +86,24 @@ import {
   getFieldTooltip,
   computeRequiredCertificationTypes,
   filterCertsForResidencyChange,
+  stripMetadataIfNoDocuments,
+  CERT_METADATA_FIELD_KEYS,
 } from '../../components/workerForm/components/CertificateOnboardingComponents';
 
 const { Title, Text, Paragraph } = Typography;
+
+const extractCloudinaryPublicId = (url) => {
+  if (!url || typeof url !== 'string') return null
+  try {
+    const match = url.match(/\/upload\/(?:v\d+\/)?(.+?)(?:\.[^.]+)?$/)
+    if (match?.[1]) return decodeURIComponent(match[1])
+    const publicIdMatch = url.match(/public[Ii]d[=:]([^&]+)/)
+    if (publicIdMatch?.[1]) return decodeURIComponent(publicIdMatch[1])
+    return null
+  } catch {
+    return null
+  }
+}
 
 const normalizeCertDocument = (doc) => {
   if (!doc) return null;
@@ -122,6 +140,7 @@ const CertificateSecond = ({ initialStep = 0 }) => {
   const degreeSelectRef = useRef(null);
   const insuranceSelectRef = useRef(null); // <-- Add this line
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const {
     currentStep: onboardingStep,
     nextStep: onboardingNextStep,
@@ -223,7 +242,9 @@ const CertificateSecond = ({ initialStep = 0 }) => {
   const [activeTab, setActiveTab] = useState('required');
   const [isUploading, setIsUploading] = useState({});
   const [isOcrExtracting, setIsOcrExtracting] = useState(false);
+  const [ocrUseLlm, setOcrUseLlm] = useState(false);
   const [ocrHint, setOcrHint] = useState('');
+  const [ocrReview, setOcrReview] = useState(null);
   const [previewDocument, setPreviewDocument] = useState(null);
   const [hasExistingCertifications, setHasExistingCertifications] = useState(false);
   const [certForm] = Form.useForm();
@@ -732,6 +753,7 @@ const CertificateSecond = ({ initialStep = 0 }) => {
 
     setIsOcrExtracting(false);
     setOcrHint('');
+    setOcrReview(null);
 
     if (isWorkingWithChildrenCheckType(certType)) {
       setPendingCertTypeId(certTypeId);
@@ -765,34 +787,57 @@ const CertificateSecond = ({ initialStep = 0 }) => {
     const cert = selectedCerts[index];
     if (!cert) return;
 
+    const certType = certificationTypes.find(
+      (type) => String(type._id || '') === String(cert.certificationType || ''),
+    );
+    // No uploaded file → do not keep stale Number / dates / OCR values in the drawer.
+    const cleaned = stripMetadataIfNoDocuments(cert, certType);
+    const didStrip = cleaned !== cert;
+
+    if (didStrip) {
+      const updatedCerts = [...selectedCerts];
+      updatedCerts[index] = cleaned;
+      setSelectedCerts(updatedCerts);
+      updateCertifications(updatedCerts);
+    }
+
     setCurrentCertIndex(index);
     setIsEditing(true);
     setPendingCertTypeId(null);
     setIsOcrExtracting(false);
     setOcrHint('');
+    setOcrReview(null);
     setShowCustomDegree(false);
     setCustomDegreeValue('');
     setShowCustomInsurance(false);
     setCustomInsuranceValue('');
 
-    const formValues = { ...cert };
-    if (cert.issuedDate) formValues.issuedDate = dayjs(cert.issuedDate);
-    if (cert.expiryDate) formValues.expiryDate = dayjs(cert.expiryDate);
-    if (cert.dateOfCompletion) formValues.dateOfCompletion = dayjs(cert.dateOfCompletion);
+    const formValues = { ...cleaned };
+    formValues.issuedDate = cleaned.issuedDate ? dayjs(cleaned.issuedDate) : null;
+    formValues.expiryDate = cleaned.expiryDate ? dayjs(cleaned.expiryDate) : null;
+    formValues.dateOfCompletion = cleaned.dateOfCompletion
+      ? dayjs(cleaned.dateOfCompletion)
+      : null;
 
     // Normalize insurance/degree so the select UI can show saved OCR/manual values
-    if (Array.isArray(cert.insuranceType)) {
-      formValues.insuranceType = cert.insuranceType[0] || undefined;
+    if (Array.isArray(cleaned.insuranceType)) {
+      formValues.insuranceType = cleaned.insuranceType[0] || null;
     }
-    if (Array.isArray(cert.degree)) {
-      formValues.degree = cert.degree[0] || undefined;
+    if (Array.isArray(cleaned.degree)) {
+      formValues.degree = cleaned.degree[0] || null;
     }
+
+    // Explicitly null cleared metadata so Ant Design does not keep prior drawer values.
+    CERT_METADATA_FIELD_KEYS.forEach((key) => {
+      if (formValues[key] === undefined) formValues[key] = null;
+    });
+    formValues.documents = cleaned.documents || [];
 
     certForm.resetFields();
     certForm.setFieldsValue(formValues);
-    setIsFormValid(true);
+    setIsFormValid(Boolean(cleaned.documents?.length));
     setCertDetailsVisible(true);
-  }, [selectedCerts, certForm]);
+  }, [selectedCerts, certForm, certificationTypes, updateCertifications]);
 
   // Centralized document validation helper
   const validateDocuments = (documents, certType) => {
@@ -804,7 +849,7 @@ const CertificateSecond = ({ initialStep = 0 }) => {
     return null;
   };
 
-  const updateCertification = useCallback((values) => {
+  const updateCertification = useCallback(async (values) => {
     let certType;
     let documents;
     if (isEditing) {
@@ -822,16 +867,51 @@ const CertificateSecond = ({ initialStep = 0 }) => {
     }
     setIsFormValid(true);
     if (isEditing) {
-      // Update existing
+      // Update existing — keep selectedCerts.documents as source of truth (live URLs)
       const updatedCerts = [...selectedCerts];
-      values.documents = updatedCerts[currentCertIndex]?.documents || [];
+      const nextDocuments = (updatedCerts[currentCertIndex]?.documents || []).map((doc) => ({
+        uid: doc.uid,
+        url: doc.url,
+        publicId: doc.publicId || doc.uid || null,
+        fileName: doc.fileName || doc.name,
+        fileType: doc.fileType || doc.type,
+        uploadedAt: doc.uploadedAt,
+        status: doc.status || 'done',
+        thumbUrl: doc.thumbUrl,
+      }));
+      values.documents = nextDocuments;
       updatedCerts[currentCertIndex] = {
         ...updatedCerts[currentCertIndex],
         ...values,
+        documents: nextDocuments,
         certTypeName: certificationTypes.find(t => t._id === updatedCerts[currentCertIndex].certificationType)?.name
       };
       setSelectedCerts(updatedCerts);
       updateCertifications(updatedCerts);
+
+      const typeId = updatedCerts[currentCertIndex]?.certificationType;
+      if (typeId && hasExistingCertifications) {
+        try {
+          await updateCertificationByType(typeId, {
+            ...values,
+            documents: nextDocuments,
+          });
+          queryClient.invalidateQueries({ queryKey: ['onboarding'] });
+        } catch (error) {
+          console.warn('Could not persist certification documents yet:', error?.message || error);
+        }
+      }
+
+      // Keep document tracking aligned with all cert.documents (full Cloudinary URLs)
+      try {
+        const allCertDocs = updatedCerts.flatMap((cert) => cert.documents || [])
+        if (allCertDocs.length > 0) {
+          await saveDocumentTrackingToDatabase(allCertDocs)
+        }
+      } catch (error) {
+        console.warn('Document tracking sync skipped:', error?.message || error)
+      }
+
       setCertDetailsVisible(false);
       message.success('Certification details updated');
     } else if (pendingCertTypeId) {
@@ -853,7 +933,17 @@ const CertificateSecond = ({ initialStep = 0 }) => {
         message.success('Certification added');
       }
     }
-  }, [isEditing, currentCertIndex, selectedCerts, certificationTypes, updateCertifications, pendingCertTypeId, wwccDraft]);
+  }, [
+    isEditing,
+    currentCertIndex,
+    selectedCerts,
+    certificationTypes,
+    updateCertifications,
+    pendingCertTypeId,
+    wwccDraft,
+    hasExistingCertifications,
+    queryClient,
+  ]);
 
   // Update Drawer open/close logic
   const handleDrawerClose = () => {
@@ -869,15 +959,22 @@ const CertificateSecond = ({ initialStep = 0 }) => {
     // If editing an existing cert, update it with partial values
     if (certIndex >= 0) {
       const updatedCerts = [...selectedCerts];
+      const stateDocs = updatedCerts[certIndex]?.documents || [];
+      const formDocs = Array.isArray(formValues.documents) ? formValues.documents : [];
+      // Prefer selectedCerts documents (source of truth after upload) so closing
+      // the drawer cannot restore a stale Cloudinary URL from Ant form state.
+      const documents = stateDocs.length > 0 ? stateDocs : formDocs;
       updatedCerts[certIndex] = {
         ...updatedCerts[certIndex],
         ...formValues,
+        documents,
       };
       setSelectedCerts(updatedCerts);
       updateCertifications(updatedCerts); // Update Zustand store
     }
     setIsOcrExtracting(false);
     setOcrHint('');
+    setOcrReview(null);
     setCertDetailsVisible(false);
     setPendingCertTypeId(null);
     setWwccDraft(null);
@@ -947,9 +1044,9 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       return { patch: {}, hint: '', filledKeys: [] };
     }
 
-    const targetFields = Array.isArray(certType.requiredFields)
-      ? [...certType.requiredFields]
-      : [];
+    const targetFields = expandOcrTargetFields(
+      Array.isArray(certType.requiredFields) ? certType.requiredFields : [],
+    );
 
     const insuranceOptions = (
       certType.insuranceTypeOptions?.length
@@ -960,31 +1057,41 @@ const CertificateSecond = ({ initialStep = 0 }) => {
     );
 
     try {
-      const ocrResponse = await processCertificationDocument({
-        file_url: uploadedDoc.url,
-        external_document_id: uploadedDoc.publicId || uploadedDoc.uid || null,
-        file_type_hint: uploadedDoc.fileType || uploadedDoc.type || null,
-        mime_type: uploadedDoc.fileType || uploadedDoc.type || null,
-        certification_type_name: certType.name,
-        residency_status: residencyStatus || null,
-        target_fields: targetFields,
-        force: false,
-      });
+      const ocrResponse = await processCertificationDocument(
+        {
+          file_url: uploadedDoc.url,
+          external_document_id: uploadedDoc.publicId || uploadedDoc.uid || null,
+          file_type_hint: uploadedDoc.fileType || uploadedDoc.type || null,
+          mime_type: uploadedDoc.fileType || uploadedDoc.type || null,
+          // Human label — Node resolves OCR slug (e.g. insurance_policy) + worker_display_name
+          certification_type_name: certType.name,
+          residency_status: residencyStatus || null,
+          target_fields: targetFields,
+        },
+        { enhanceWithAi: ocrUseLlm },
+      );
 
       if (!ocrResponse) {
+        const review = summarizeOcrReview(null, {
+          fallbackHint: 'Automatic extraction was unavailable. You can enter the details manually.',
+        })
         return {
           patch: {},
           filledKeys: [],
-          hint: 'Automatic extraction was unavailable. You can enter the details manually.',
+          aiSuggestedKeys: [],
+          review,
+          hint: review.hint,
         };
       }
 
-      const { patch, filledKeys, status } = mapOcrResponseToFormPatch(ocrResponse, {
+      const { patch, filledKeys, status, aiSuggestedKeys } = mapOcrResponseToFormPatch(ocrResponse, {
         dateAs: 'dayjs',
         targetFields,
         currentValues,
         insuranceOptions: insuranceOptions || undefined,
         degreeOptions: certType.educationSetting?.degreeOptions || [],
+        // New image → refresh drawer fields from this process response
+        overwrite: 'newest',
       });
 
       if (patch && Object.prototype.hasOwnProperty.call(patch, 'documents')) {
@@ -992,20 +1099,30 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       }
 
       const appliedKeys = filledKeys.filter((key) => key !== 'documents');
-      if (appliedKeys.length === 0) {
-        return {
-          patch: {},
-          filledKeys: [],
-          hint: status === 'failed'
-            ? 'We could not read this document automatically. Please enter the details manually.'
-            : 'Document uploaded. No new fields were auto-filled — please enter any missing details.',
-        };
-      }
+      const baseHint = appliedKeys.length === 0
+        ? (status === 'failed'
+          ? 'We could not read this document automatically. Please enter the details manually.'
+          : 'Document uploaded. No new fields were auto-filled — please enter any missing details.')
+        : (aiSuggestedKeys?.length
+          ? 'Document uploaded. Some fields are AI-suggested — please confirm before saving.'
+          : 'Document uploaded and fields updated from your file. Please review before saving.')
+
+      const profile = onboardingData?.data?.profile || useOnboardingStore.getState().profile || {}
+      const workerDisplayName = [profile.firstName, profile.lastName].filter(Boolean).join(' ').trim()
+        || null
+
+      const review = summarizeOcrReview(ocrResponse, {
+        fallbackHint: baseHint,
+        aiSuggestedKeys: aiSuggestedKeys || [],
+        workerDisplayName,
+      })
 
       return {
-        patch,
+        patch: appliedKeys.length ? patch : {},
         filledKeys: appliedKeys,
-        hint: 'Document uploaded and fields suggested from your file. Please review before saving.',
+        aiSuggestedKeys: aiSuggestedKeys || [],
+        review,
+        hint: review.hint,
       };
     } catch (error) {
       console.warn('OCR extract skipped:', error);
@@ -1015,21 +1132,47 @@ const CertificateSecond = ({ initialStep = 0 }) => {
         hint: 'Document uploaded. Automatic extraction failed — you can enter the details manually.',
       };
     }
-  }, [residencyStatus]);
+  }, [ocrUseLlm, onboardingData, residencyStatus]);
+
+  const cleanupSupersededDocuments = (docs = []) => {
+    docs.forEach((doc) => {
+      if (!doc) return
+      const publicId = doc.publicId
+        || doc.uid
+        || (doc.url ? extractCloudinaryPublicId(doc.url) : null)
+      if (!publicId) return
+      try {
+        DocumentTrackingService.removeTrackedDocument(publicId)
+      } catch {
+        /* ignore */
+      }
+      deleteCloudinaryImage(publicId).catch(() => {})
+    })
+  }
+
+  const mergeCertificationDocuments = (existingDocs = [], successfulUploads = []) => {
+    // Replacing a single policy/CoC with a new upload must drop the previous URL —
+    // otherwise preview keeps GETting a deleted Cloudinary asset (404).
+    if (existingDocs.length === 1 && successfulUploads.length === 1) {
+      return {
+        mergedDocuments: successfulUploads.slice(0, maxFiles),
+        superseded: existingDocs,
+      }
+    }
+
+    // Newest first so thumbs/preview prefer live URLs; drop oldest when over cap.
+    const combined = [...successfulUploads, ...existingDocs]
+    return {
+      mergedDocuments: combined.slice(0, maxFiles),
+      superseded: combined.slice(maxFiles),
+    }
+  }
 
   const handleDocumentUpload = async (files, certIndex, isWWCCDraft = false) => {
     try {
       setIsUploading(prev => ({ ...prev, [certIndex]: true }));
-      // For WWCC draft, use wwccDraft state
-      let currentDocs = 0;
-      if (isWWCCDraft) {
-        currentDocs = wwccDraft?.documents?.length || 0;
-      } else {
-        currentDocs = selectedCerts[certIndex]?.documents?.length || 0;
-      }
-      const remainingSlots = maxFiles - currentDocs;
-      if (files.length > remainingSlots) {
-        toast.error(`You can only upload ${remainingSlots} more document(s)`);
+      if (files.length > maxFiles) {
+        toast.error(`You can only upload up to ${maxFiles} document(s)`);
         return false;
       }
       // Validate file type and size
@@ -1070,20 +1213,25 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       // 1) Commit documents immediately so the thumbnail is visible while OCR runs
       let mergedDocuments = [];
       if (isWWCCDraft) {
-        mergedDocuments = [
-          ...(wwccDraft?.documents || []),
-          ...successfulUploads,
-        ].slice(0, maxFiles);
+        const existingDocs = wwccDraft?.documents || [];
+        const { mergedDocuments: nextDocs, superseded } = mergeCertificationDocuments(
+          existingDocs,
+          successfulUploads,
+        );
+        mergedDocuments = nextDocs;
+        cleanupSupersededDocuments(superseded);
         setWwccDraft((prev) => ({
           ...prev,
           documents: mergedDocuments,
         }));
       } else {
         const existingDocs = selectedCerts[certIndex]?.documents || [];
-        mergedDocuments = [
-          ...existingDocs,
-          ...successfulUploads,
-        ].slice(0, maxFiles);
+        const { mergedDocuments: nextDocs, superseded } = mergeCertificationDocuments(
+          existingDocs,
+          successfulUploads,
+        );
+        mergedDocuments = nextDocs;
+        cleanupSupersededDocuments(superseded);
         setSelectedCerts((prev) => {
           const updatedCerts = [...prev];
           updatedCerts[certIndex] = {
@@ -1111,6 +1259,7 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       // 2) Await OCR, then commit fields + documents together
       if (certType?.documentRequired !== false) {
         setIsOcrExtracting(true);
+        setOcrReview(null);
         setOcrHint('Document uploaded. Reading certificate details…');
         const currentFormValues = certForm.getFieldsValue(true) || {};
         const latestCertValues = isWWCCDraft
@@ -1125,6 +1274,7 @@ const CertificateSecond = ({ initialStep = 0 }) => {
 
         fieldPatch = ocrResult.patch || {};
         ocrHintMessage = ocrResult.hint || ocrHintMessage;
+        setOcrReview(ocrResult.review || null);
 
         // Atomic UI update: thumbnail + extracted fields in one pass
         certForm.setFieldsValue({
@@ -1133,12 +1283,22 @@ const CertificateSecond = ({ initialStep = 0 }) => {
         });
 
         if (typeof fieldPatch.insuranceType === 'string') {
-          setShowCustomInsurance(false);
-          setCustomInsuranceValue('');
+          if (fieldPatch.insuranceType.startsWith('Other|')) {
+            setShowCustomInsurance(false);
+            setCustomInsuranceValue(fieldPatch.insuranceType.slice(6));
+          } else {
+            setShowCustomInsurance(false);
+            setCustomInsuranceValue('');
+          }
         }
-        if (typeof fieldPatch.degree === 'string' && fieldPatch.degree.startsWith('Other|')) {
-          setShowCustomDegree(false);
-          setCustomDegreeValue('');
+        if (typeof fieldPatch.degree === 'string') {
+          if (fieldPatch.degree.startsWith('Other|')) {
+            setShowCustomDegree(false);
+            setCustomDegreeValue(fieldPatch.degree.slice(6));
+          } else {
+            setShowCustomDegree(false);
+            setCustomDegreeValue('');
+          }
         }
 
         if (isWWCCDraft) {
@@ -1298,28 +1458,7 @@ const CertificateSecond = ({ initialStep = 0 }) => {
    * Extract publicId from Cloudinary URL
    * Helper function for document removal
    */
-  const extractPublicIdFromUrl = useCallback((url) => {
-    if (!url || typeof url !== 'string') return null;
-    
-    try {
-      // Cloudinary URL format: https://res.cloudinary.com/{cloud_name}/image/upload/{version}/{public_id}.{format}
-      const match = url.match(/\/upload\/(?:v\d+\/)?(.+?)(?:\.[^.]+)?$/);
-      if (match && match[1]) {
-        return decodeURIComponent(match[1]);
-      }
-      
-      // Fallback: if URL contains publicId directly
-      const publicIdMatch = url.match(/public[Ii]d[=:]([^&]+)/);
-      if (publicIdMatch && publicIdMatch[1]) {
-        return decodeURIComponent(publicIdMatch[1]);
-      }
-      
-      return null;
-    } catch (error) {
-      console.error('Error extracting publicId from URL:', error);
-      return null;
-    }
-  }, []);
+  const extractPublicIdFromUrl = useCallback((url) => extractCloudinaryPublicId(url), []);
 
   // Centralized document removal function
   // SaaS-level best practice: Atomic operations with proper error handling and cleanup
@@ -1353,10 +1492,18 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       // Step 2: Update local component state immediately (optimistic update)
       const updatedCerts = [...selectedCerts];
       const updatedDocuments = updatedCerts[certIndex].documents.filter((_, i) => i !== docIndex);
-      updatedCerts[certIndex] = {
+      const certType = certificationTypes.find(
+        (type) => String(type._id || '') === String(updatedCerts[certIndex].certificationType || ''),
+      );
+      let nextCert = {
         ...updatedCerts[certIndex],
-        documents: updatedDocuments
+        documents: updatedDocuments,
       };
+      // Last document removed → clear Number / dates so fields do not outlive the file.
+      if (updatedDocuments.length === 0) {
+        nextCert = stripMetadataIfNoDocuments(nextCert, certType);
+      }
+      updatedCerts[certIndex] = nextCert;
       setSelectedCerts(updatedCerts);
       updateCertifications(updatedCerts); // Sync with Zustand
       
@@ -1365,10 +1512,15 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       // Use setTimeout to ensure state has updated first
       setTimeout(() => {
         if (certDetailsVisible && isEditing && currentCertIndex === certIndex) {
-          // Update form with new document list
-          certForm.setFieldsValue({
-            documents: updatedDocuments
-          });
+          const formPatch = { documents: updatedDocuments };
+          if (updatedDocuments.length === 0) {
+            CERT_METADATA_FIELD_KEYS.forEach((key) => {
+              formPatch[key] = null;
+            });
+            setOcrHint('');
+            setOcrReview(null);
+          }
+          certForm.setFieldsValue(formPatch);
           
           // Trigger form validation to update UI
           certForm.validateFields(['documents']).catch(() => {});
@@ -1423,7 +1575,17 @@ const CertificateSecond = ({ initialStep = 0 }) => {
       // Cloudinary errors are non-critical and shouldn't cause failure
       throw error;
     }
-  }, [selectedCerts, removeCertificationDocument, updateCertifications, certDetailsVisible, isEditing, currentCertIndex, certForm, extractPublicIdFromUrl]);
+  }, [
+    selectedCerts,
+    certificationTypes,
+    removeCertificationDocument,
+    updateCertifications,
+    certDetailsVisible,
+    isEditing,
+    currentCertIndex,
+    certForm,
+    extractPublicIdFromUrl,
+  ]);
 
   const handleRemoveDocument = useCallback((certIndex, docIndex) => {
     // Validate indices
@@ -1804,6 +1966,9 @@ const CertificateSecond = ({ initialStep = 0 }) => {
         uploadDisabled={uploadDisabled}
         isOcrExtracting={isOcrExtracting}
         ocrHint={ocrHint}
+        ocrReview={ocrReview}
+        ocrUseLlm={ocrUseLlm}
+        onOcrUseLlmChange={setOcrUseLlm}
         onClose={handleDrawerClose}
         onFinish={updateCertification}
         onDocumentUpload={handleDocumentUpload}
@@ -1839,6 +2004,8 @@ const CertificateSecond = ({ initialStep = 0 }) => {
     isUploading,
     isOcrExtracting,
     ocrHint,
+    ocrReview,
+    ocrUseLlm,
     handleDrawerClose,
     pendingCertTypeId,
     setIsFormValid,

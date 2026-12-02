@@ -67,6 +67,66 @@ const cronConfig = {
       retryAttempts: 1,
       retryDelay: 30000,
     },
+
+    notificationOutbox: {
+      url: '/api/v1/cron/notification-outbox',
+      method: 'POST',
+      schedule: '*/10 * * * *',
+      description: 'Process Mongo email outbox (document expiry) — no BullMQ',
+      timeout: 120000,
+      retryAttempts: 1,
+      retryDelay: 30000,
+    },
+
+    rosterExpireOffers: {
+      url: '/api/v1/cron/roster/expire-offers',
+      method: 'POST',
+      schedule: '*/15 * * * *',
+      description: 'Expire pending shift offers past deadline',
+      timeout: 120000,
+      retryAttempts: 1,
+      retryDelay: 30000,
+    },
+    rosterComplianceRecheck: {
+      url: '/api/v1/cron/roster/compliance-recheck',
+      method: 'POST',
+      schedule: '0 * * * *',
+      description: 'Flag CONFIRMED shifts if worker compliance lapsed',
+      timeout: 180000,
+      retryAttempts: 1,
+      retryDelay: 30000,
+    },
+    rosterReminders: {
+      url: '/api/v1/cron/roster/reminders',
+      method: 'POST',
+      schedule: '*/30 * * * *',
+      description: 'Shift reminders 24h / 2h before start',
+      timeout: 120000,
+      retryAttempts: 1,
+      retryDelay: 30000,
+    },
+    rosterGenerateRecurring: {
+      url: '/api/v1/cron/roster/generate-recurring',
+      method: 'POST',
+      schedule: '0 1 * * *',
+      description: 'Generate recurring roster occurrences (idempotent)',
+      timeout: 300000,
+      retryAttempts: 1,
+      retryDelay: 60000,
+    },
+  },
+
+  // Certificate / document expiry (product defaults — not statutory)
+  documentExpiry: {
+    timeZone: 'Australia/Sydney',
+    thresholds: {
+      advance: 90,
+      followUp: 60,
+      important: 30,
+      urgent: 7,
+      expired: 0,
+    },
+    outboxSchedule: '*/10 * * * *', // every 10 minutes
   },
 
   // Certificate status update configuration

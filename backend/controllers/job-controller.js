@@ -267,6 +267,17 @@ exports.fillJob = asyncHandler(async (req, res) => {
   if (req.body.workerUserId) {
     job.selectedWorker = req.body.workerUserId;
   }
+  if (job.selectedWorker) {
+    const { attachComplianceSnapshot } = require('../services/complianceSnapshotService');
+    const bg = job.workerCriteria?.required?.backgroundCheck || {};
+    const requireNdis =
+      bg.required === true && String(bg.type || '').toLowerCase().includes('ndis');
+    await attachComplianceSnapshot(job, {
+      workerUserId: job.selectedWorker,
+      triggeredBy: 'fill',
+      requireNdisScreening: requireNdis,
+    });
+  }
   await job.save();
   if (wasOpen) await bumpJobsActive(job.clientProfile, -1);
 
@@ -313,6 +324,7 @@ exports.listAvailableJobs = asyncHandler(async (req, res) => {
     .limit(50)
     .lean();
 
+  const workerUserId = String(req.user._id);
   const scored = jobs.map((job) => {
     let score = 40;
     const skills = job.workerCriteria?.required?.skills || [];
@@ -331,9 +343,25 @@ exports.listAvailableJobs = asyncHandler(async (req, res) => {
         score += 10;
       }
     }
+
+    const myApplication = (job.applicants || []).find(
+      (applicant) => String(applicant.worker) === workerUserId
+    );
+    const { applicants, ...safeJob } = job;
+    const applicationStatus = myApplication?.status || null;
+    const canWithdraw = Boolean(
+      myApplication
+      && ['pending', 'shortlisted'].includes(String(applicationStatus || 'pending').toLowerCase())
+    );
+
     return {
-      ...job,
+      ...safeJob,
       matchScore: Math.min(100, score),
+      hasApplied: Boolean(myApplication),
+      applicationStatus,
+      appliedAt: myApplication?.appliedAt || null,
+      canWithdraw,
+      applicantCount: Array.isArray(applicants) ? applicants.length : 0,
     };
   });
 
@@ -357,24 +385,68 @@ exports.applyToJob = asyncHandler(async (req, res) => {
   const workerProfile = await WorkerProfile.findOne({ user: req.user._id });
   if (!workerProfile) throw new AppError('Worker profile not found', 404);
 
-  const mi = workerProfile.matchIndex || {};
-  if (mi.screeningExpiry && new Date(mi.screeningExpiry) < new Date()) {
-    throw new AppError('NDIS worker screening has expired', 403);
-  }
-
-  if (!mi.hasNdisScreening && !mi.hasPoliceCheck) {
-    throw new AppError(
-      'Valid NDIS worker screening or police check is required to apply',
-      403
-    );
-  }
-
   const job = await Job.findById(req.params.id);
   if (!job || job.status !== 'open') {
     throw new AppError('Job is not open for applications', 400);
   }
 
-  await job.addApplicant(workerProfile._id, workerProfile.toObject());
+  const bg = job.workerCriteria?.required?.backgroundCheck || {};
+  const requireNdis =
+    bg.required === true &&
+    String(bg.type || '').toLowerCase().includes('ndis');
+
+  const {
+    evaluateWorkerEligibility,
+    cacheEligibilitySummary,
+  } = require('../services/workerComplianceEvaluationService');
+  let enforceApply = true;
+  try {
+    const { getSettings } = require('../services/platformSettingsService');
+    const settings = await getSettings();
+    enforceApply = settings?.matching?.enforceEligibilityOnApply !== false;
+  } catch {
+    enforceApply = true;
+  }
+  const decision = await evaluateWorkerEligibility({
+    workerProfileId: workerProfile._id,
+    requireNdisScreening: requireNdis,
+    requireScreeningOrPolice: !requireNdis,
+  });
+  cacheEligibilitySummary(workerProfile._id, decision).catch(() => {});
+
+  if (enforceApply && !decision.eligible) {
+    const first = decision.blockers?.[0];
+    throw new AppError(
+      first?.reason || 'You are not eligible to apply for this job yet.',
+      403,
+      'fail',
+      true,
+      'NOT_ELIGIBLE'
+    );
+  }
+
+  const alreadyApplied = (job.applicants || []).some(
+    (applicant) => String(applicant.worker) === String(req.user._id)
+  );
+  if (alreadyApplied) {
+    throw AppError.conflict(
+      'You have already applied for this job.',
+      'ALREADY_APPLIED'
+    );
+  }
+
+  // applicants.worker refs User (not WorkerProfile)
+  try {
+    await job.addApplicant(req.user._id, workerProfile.toObject());
+  } catch (error) {
+    if (error?.code === 'ALREADY_APPLIED' || error?.statusCode === 409) {
+      throw AppError.conflict(
+        error.message || 'You have already applied for this job.',
+        'ALREADY_APPLIED'
+      );
+    }
+    throw error;
+  }
 
   workerAuditService
     .logMatchInvite({
@@ -387,5 +459,161 @@ exports.applyToJob = asyncHandler(async (req, res) => {
     })
     .catch(() => {});
 
-  res.json({ success: true, message: 'Application submitted', data: { jobId: job._id } });
+  res.json({
+    success: true,
+    message: 'Application submitted',
+    data: { jobId: job._id, applicationStatus: 'pending' },
+  });
+});
+
+/**
+ * DELETE /jobs/:id/apply — worker withdraws their application
+ */
+exports.withdrawFromJob = asyncHandler(async (req, res) => {
+  const job = await Job.findById(req.params.id);
+  if (!job) throw new AppError('Job not found', 404);
+
+  if (job.status !== 'open') {
+    throw new AppError(
+      'This job is no longer open, so the application cannot be withdrawn.',
+      400,
+      'fail',
+      true,
+      'JOB_NOT_OPEN'
+    );
+  }
+
+  try {
+    await job.withdrawApplicant(req.user._id);
+  } catch (error) {
+    if (error?.code === 'APPLICATION_NOT_FOUND' || error?.statusCode === 404) {
+      throw AppError.notFound(
+        error.message || 'You have not applied for this job.',
+        'APPLICATION_NOT_FOUND'
+      );
+    }
+    if (error?.code === 'APPLICATION_LOCKED' || error?.code === 'APPLICATION_CLOSED') {
+      throw new AppError(error.message, 400, 'fail', true, error.code);
+    }
+    if (error?.isOperational && error?.statusCode) {
+      throw new AppError(error.message, error.statusCode, 'fail', true, error.code);
+    }
+    throw error;
+  }
+
+  res.json({
+    success: true,
+    message: 'Application withdrawn',
+    data: { jobId: job._id, hasApplied: false },
+  });
+});
+
+/**
+ * GET /jobs/:id/applicants — client lists applicants for their job
+ */
+exports.listApplicants = asyncHandler(async (req, res) => {
+  const job = await Job.findOne({ _id: req.params.id, employer: req.user._id })
+    .populate('applicants.worker', 'firstName lastName email profilePicture')
+    .lean();
+  if (!job) throw new AppError('Job not found', 404);
+
+  const applicants = job.applicants || [];
+  const userIds = applicants.map((a) => a.worker?._id || a.worker).filter(Boolean);
+  const profiles = await WorkerProfile.find({ user: { $in: userIds } })
+    .select('user matchIndex skillTags expectedHourlyRate availability.suburb eligibilitySummary verificationStatus')
+    .lean();
+  const byUser = new Map(profiles.map((p) => [String(p.user), p]));
+
+  const enriched = applicants.map((a) => {
+    const uid = String(a.worker?._id || a.worker);
+    const profile = byUser.get(uid);
+    return {
+      ...a,
+      workerUserId: uid,
+      workerProfileId: profile?._id ? String(profile._id) : null,
+      workerProfile: profile
+        ? {
+            skillTags: profile.skillTags,
+            expectedHourlyRate: profile.expectedHourlyRate,
+            suburb: profile.availability?.suburb || profile.matchIndex?.suburb,
+            matchIndex: profile.matchIndex,
+            eligibilitySummary: profile.eligibilitySummary,
+            verificationStatus: profile.verificationStatus,
+          }
+        : null,
+    };
+  });
+
+  res.json({
+    success: true,
+    data: { jobId: job._id, title: job.title, status: job.status, applicants: enriched },
+  });
+});
+
+/**
+ * PATCH /jobs/:id/applicants/:workerUserId — shortlist | reject | hire | pending
+ * Body: { status, notes? }
+ */
+exports.updateApplicant = asyncHandler(async (req, res) => {
+  const { status, notes } = req.body || {};
+  const allowed = ['pending', 'shortlisted', 'rejected', 'hired'];
+  if (!allowed.includes(status)) {
+    throw new AppError(`status must be one of: ${allowed.join(', ')}`, 400);
+  }
+
+  const job = await Job.findOne({ _id: req.params.id, employer: req.user._id });
+  if (!job) throw new AppError('Job not found', 404);
+  if (job.status === 'cancelled' || job.status === 'expired') {
+    throw new AppError('Cannot update applicants on a closed job', 400);
+  }
+
+  const workerUserId = req.params.workerUserId;
+  const wasOpen = job.status === 'open' || job.status === 'in-progress';
+
+  try {
+    await job.updateApplicantStatus(workerUserId, status, notes || '');
+  } catch (err) {
+    throw new AppError(err.message || 'Applicant update failed', 400);
+  }
+
+  if (status === 'hired') {
+    const { attachComplianceSnapshot } = require('../services/complianceSnapshotService');
+    const bg = job.workerCriteria?.required?.backgroundCheck || {};
+    const requireNdis =
+      bg.required === true && String(bg.type || '').toLowerCase().includes('ndis');
+    await attachComplianceSnapshot(job, {
+      workerUserId,
+      triggeredBy: 'hire',
+      requireNdisScreening: requireNdis,
+    });
+    await job.save();
+    if (wasOpen) {
+      await bumpJobsActive(job.clientProfile, -1);
+    }
+  }
+
+  const WorkerProfileModel = require('../models/worker-profile-model');
+  const wp = await WorkerProfileModel.findOne({ user: workerUserId }).select('_id').lean();
+  workerAuditService
+    .logMatchInvite({
+      clientUserId: req.user._id,
+      workerProfileId: wp?._id,
+      workerUserId,
+      jobId: job._id,
+      action: status,
+      meta: { title: job.title, notes: notes || undefined },
+    })
+    .catch(() => {});
+
+  res.json({
+    success: true,
+    message: `Applicant marked ${status}`,
+    data: {
+      jobId: job._id,
+      status: job.status,
+      selectedWorker: job.selectedWorker,
+      applicants: job.applicants,
+      complianceSnapshot: job.complianceSnapshot || null,
+    },
+  });
 });

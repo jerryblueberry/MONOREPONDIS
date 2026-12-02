@@ -6,7 +6,7 @@ import toast from 'react-hot-toast';
 import { Loader2, MessageSquare, Plus } from 'lucide-react';
 import ClientPage from '../../../components/ClientComponents/ClientPage';
 import ClientBreadcrumb from '../../../components/ClientComponents/ClientBreadcrumb';
-import { filterSelectClass } from '../../../components/admin/RecordCard';
+import MatchingWorkerPicker from '../../../components/ClientComponents/MatchingWorkerPicker';
 import { Button } from '../../../components/ui/button/button';
 import { FormDrawer } from '../../../components/ui/dialog';
 import { Input } from '../../../components/ui/input/input';
@@ -16,7 +16,6 @@ import {
   listMessages,
   sendMessage,
 } from '../../../api/clientMessages';
-import { fetchMatchingWorkers } from '../../../api/matching';
 import { formatApiError } from '../../../utils/errorFormatter';
 
 /**
@@ -46,18 +45,7 @@ export default function ClientMessages() {
     staleTime: 30_000,
   });
 
-  const workersQuery = useQuery({
-    queryKey: ['client-matching-workers', 'message-picker'],
-    enabled: composeOpen,
-    queryFn: async () => {
-      const res = await fetchMatchingWorkers({ limit: 30, sortBy: 'relevance' });
-      return res?.data?.workers || res?.workers || [];
-    },
-    staleTime: 60_000,
-  });
-
   const conversations = listQuery.data?.conversations || [];
-  const workers = workersQuery.data || [];
 
   useEffect(() => {
     if (!selectedId && conversations[0]?._id) {
@@ -315,34 +303,15 @@ export default function ClientMessages() {
               className="bg-bg-secondary focus-within:bg-bg-primary"
             />
           </label>
-          <label className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5">
             <span className="text-body-sm font-medium text-fg-secondary">Worker (optional)</span>
-            <select
-              className={filterSelectClass}
+            <MatchingWorkerPicker
               value={workerUserId}
-              onChange={(event) => setWorkerUserId(event.target.value)}
-            >
-              <option value="">Unassigned</option>
-              {workersQuery.isLoading ? (
-                <option value="" disabled>
-                  Loading workers…
-                </option>
-              ) : null}
-              {workers.map((worker) => {
-                const id = worker.userId || worker.user?._id;
-                if (!id) return null;
-                const label =
-                  [worker.user?.firstName, worker.user?.lastName].filter(Boolean).join(' ')
-                  || 'Worker';
-                return (
-                  <option key={id} value={id}>
-                    {label}
-                    {worker.availability?.suburb ? ` · ${worker.availability.suburb}` : ''}
-                  </option>
-                );
-              })}
-            </select>
-          </label>
+              onChange={setWorkerUserId}
+              disabled={createMutation.isPending}
+              enabled={composeOpen}
+            />
+          </div>
           <label className="flex flex-col gap-1.5">
             <span className="text-body-sm font-medium text-fg-secondary">First message (optional)</span>
             <Input

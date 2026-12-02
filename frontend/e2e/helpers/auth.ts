@@ -10,7 +10,17 @@ async function fillLoginForm(page: Page, email: string, password: string) {
 
   await emailInput.fill(email);
   await passwordInput.fill(password);
-  await form.getByRole('button', { name: /^sign in$/i }).click();
+  // Wait for auth API so cold-start / first login is less flaky than URL-only waits
+  const [loginResponse] = await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes('/auth/login') && r.request().method() === 'POST',
+      { timeout: 45_000 },
+    ),
+    form.getByRole('button', { name: /^sign in$/i }).click(),
+  ]);
+  if (!loginResponse.ok()) {
+    throw new Error(`Login HTTP ${loginResponse.status()} for ${email}`);
+  }
 }
 
 /** Sign in as a fixture role and land on that role’s home route. */
@@ -20,11 +30,22 @@ export async function loginAs(page: Page, role: E2ERole) {
   await fillLoginForm(page, acct.email, acct.password);
 
   if (role === 'admin') {
-    await page.waitForURL(/admin-dashboard|admin\//, { timeout: 30_000 });
+    await page.waitForURL(/admin-dashboard|admin\//, { timeout: 45_000 });
   } else if (role === 'client') {
-    await page.waitForURL(/client-dashboard|client\/profile|client\/onboarding|client\//, {
-      timeout: 30_000,
-    });
+    // Do not treat /client/login or /client/register as success
+    await page.waitForURL(
+      (url) => {
+        const p = url.pathname;
+        if (p.includes('/login') || p.includes('/register')) return false;
+        return (
+          p.includes('client-dashboard') ||
+          p.includes('/client/profile') ||
+          p.includes('/client/onboarding') ||
+          p.includes('/client/')
+        );
+      },
+      { timeout: 30_000 },
+    );
   } else {
     await page.waitForURL(/overview|dashboard|my-profile|onboarding|available-jobs/, {
       timeout: 30_000,
@@ -36,9 +57,19 @@ export async function loginClient(page: Page, email?: string, password?: string)
   const acct = account('client');
   await page.goto(acct.loginPath);
   await fillLoginForm(page, email || acct.email, password || acct.password);
-  await page.waitForURL(/client-dashboard|client\/profile|client\/onboarding|client\//, {
-    timeout: 30_000,
-  });
+  await page.waitForURL(
+    (url) => {
+      const p = url.pathname;
+      if (p.includes('/login') || p.includes('/register')) return false;
+      return (
+        p.includes('client-dashboard') ||
+        p.includes('/client/profile') ||
+        p.includes('/client/onboarding') ||
+        p.includes('/client/')
+      );
+    },
+    { timeout: 30_000 },
+  );
 }
 
 export async function loginPortal(

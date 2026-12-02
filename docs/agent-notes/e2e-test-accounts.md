@@ -6,9 +6,9 @@ Single source of truth for local Playwright role smoke. Agents should run tests 
 
 | Role | Email | Password | Login path | Home |
 |---|---|---|---|---|
-| Admin | `sajan2121089@iimscollege.edu.np` | `Ktmduke@390` | `/login` (worker portal; admin role redirects) | `/admin-dashboard` |
-| Client | `calunnougreze-9010@yopmail.com` | `Ktmduke@390` | `/client/login` | `/client-dashboard` |
-| Worker | `frodorabaque-6588@yopmail.com` | `Ktmduke@390` | `/login` | `/overview` |
+| Admin | `sajan2121089@iimscollege.edu.np` | `<E2E_PASSWORD>` | `/login` (worker portal; admin role redirects) | `/admin-dashboard` |
+| Client | `calunnougreze-9010@yopmail.com` | `<E2E_PASSWORD>` | `/client/login` | `/client-dashboard` |
+| Worker | `frodorabaque-6588@yopmail.com` | `<E2E_PASSWORD>` | `/login` | `/overview` |
 
 ## Where credentials live
 
@@ -31,7 +31,10 @@ npm run test:e2e:ui
 
 If you see `Executable doesn't exist ... chromium_headless_shell`, run `npm run test:e2e:install` once in your own terminal (not only inside Cursor’s agent sandbox).
 
-Spec: `frontend/e2e/sidebar-smoke.spec.ts`  
+Specs:
+- `frontend/e2e/sidebar-smoke.spec.ts` — role sidebar routes (includes Phase 1 admin ops URLs)
+- `frontend/e2e/phase1-ops-console.spec.ts` — Operational Queues + Worker Compliance Centre + Document Verification
+
 Auth helper: `frontend/e2e/helpers/auth.ts` → `loginAs(page, 'admin' | 'client' | 'worker')`
 
 ## Notes for agents

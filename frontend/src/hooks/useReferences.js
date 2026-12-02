@@ -266,10 +266,12 @@ export const useSyncReferences = () => {
   return useMutation({
     mutationFn: ({ workerProfileId, questionnaireId }) => 
       referenceAPI.syncReferences(workerProfileId, questionnaireId),
-    onSuccess: (data) => {
+    onSuccess: (data, { workerProfileId }) => {
       refreshQueries(queryClient, referenceKeys.lists());
       refreshQueries(queryClient, referenceKeys.stats());
-      
+      if (workerProfileId) {
+        refreshQueries(queryClient, referenceKeys.worker(workerProfileId));
+      }
       toast.success('References synced successfully');
     },
     onError: (error) => {

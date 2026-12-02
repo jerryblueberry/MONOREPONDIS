@@ -45,6 +45,66 @@ const loadWritableProfile = async (req) => {
  * GET /api/client/documents
  * List all documents with optional filters
  */
+const buildDocumentStats = (documents = []) => {
+  const now = new Date();
+  const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+  let pending = 0;
+  let verified = 0;
+  let expiring = 0;
+  let expired = 0;
+
+  for (const doc of documents) {
+    if (doc.verified) verified += 1;
+    else pending += 1;
+
+    if (!doc.expiresAt) continue;
+    const expiresAt = new Date(doc.expiresAt);
+    if (Number.isNaN(expiresAt.getTime())) continue;
+    if (expiresAt < now) expired += 1;
+    else if (expiresAt <= thirtyDaysFromNow) expiring += 1;
+  }
+
+  return {
+    all: documents.length,
+    pending,
+    verified,
+    expiring,
+    expired,
+  };
+};
+
+const filterDocumentsByStatus = (documents, status) => {
+  if (!status) return documents;
+
+  const now = new Date();
+  const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+
+  if (status === 'pending') {
+    return documents.filter((doc) => !doc.verified);
+  }
+  if (status === 'verified') {
+    return documents.filter((doc) => doc.verified);
+  }
+  if (status === 'expiring') {
+    // Future expiry within 30 days — expired docs live under status=expired
+    return documents.filter((doc) => {
+      if (!doc.expiresAt) return false;
+      const expiresAt = new Date(doc.expiresAt);
+      return !Number.isNaN(expiresAt.getTime())
+        && expiresAt > now
+        && expiresAt <= thirtyDaysFromNow;
+    });
+  }
+  if (status === 'expired') {
+    return documents.filter((doc) => {
+      if (!doc.expiresAt) return false;
+      const expiresAt = new Date(doc.expiresAt);
+      return !Number.isNaN(expiresAt.getTime()) && expiresAt < now;
+    });
+  }
+  return documents;
+};
+
 exports.listDocuments = async (req, res, next) => {
   try {
     const userId = req.user._id;
@@ -61,27 +121,10 @@ exports.listDocuments = async (req, res, next) => {
       });
     }
     
-    let documents = profile.documents || [];
-    
-    // Filter by status
-    if (status === 'pending') {
-      documents = documents.filter(doc => !doc.verified);
-    } else if (status === 'verified') {
-      documents = documents.filter(doc => doc.verified);
-    } else if (status === 'expiring') {
-      const now = new Date();
-      const thirtyDaysFromNow = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-      documents = documents.filter(doc => 
-        doc.expiresAt && 
-        doc.expiresAt > now && 
-        doc.expiresAt <= thirtyDaysFromNow
-      );
-    } else if (status === 'expired') {
-      const now = new Date();
-      documents = documents.filter(doc => 
-        doc.expiresAt && doc.expiresAt < now
-      );
-    }
+    const allDocuments = profile.documents || [];
+    const stats = buildDocumentStats(allDocuments);
+
+    let documents = filterDocumentsByStatus(allDocuments, status);
     
     // Filter by type
     if (type) {
@@ -99,6 +142,7 @@ exports.listDocuments = async (req, res, next) => {
       success: true,
       data: {
         documents: paginated,
+        stats,
         pagination: {
           total,
           limit: parseInt(limit),
@@ -165,6 +209,11 @@ exports.uploadDocument = async (req, res, next) => {
       fileName: req.body.fileName || req.file?.originalname,
       fileSize: req.body.fileSize || req.file?.size,
       mimeType: req.body.mimeType || req.file?.mimetype,
+      number: req.body.number,
+      issuer: req.body.issuer,
+      country: req.body.country,
+      holderName: req.body.holderName,
+      issuedAt: req.body.issuedAt ? new Date(req.body.issuedAt) : undefined,
       expiresAt: req.body.expiresAt ? new Date(req.body.expiresAt) : undefined,
       notes: req.body.notes,
     };
@@ -353,9 +402,12 @@ exports.updateDocument = async (req, res, next) => {
       }
     });
     
-    // Handle expiresAt date conversion
+    // Handle date conversions from ISO strings
     if (validated.expiresAt) {
       profile.documents[documentIndex].expiresAt = new Date(validated.expiresAt);
+    }
+    if (validated.issuedAt) {
+      profile.documents[documentIndex].issuedAt = new Date(validated.issuedAt);
     }
     
     const newDocument = profile.documents[documentIndex];

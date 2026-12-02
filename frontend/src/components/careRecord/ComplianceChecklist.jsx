@@ -11,14 +11,15 @@ function RowIcon({ ok, soft }) {
 }
 
 /**
- * Drawer checklist explaining why approve is enabled/disabled.
- * Accepts full list flags or the lighter activity-endpoint shape.
+ * Drawer checklist for care-record gates.
+ * audience=admin → approve framing; audience=client → participant-friendly readiness.
  */
-export default function ComplianceChecklist({ compliance, className }) {
+export default function ComplianceChecklist({ compliance, className, audience = 'admin' }) {
   if (!compliance) {
     return <p className="text-body-sm text-fg-secondary">Compliance details unavailable.</p>;
   }
 
+  const isClient = audience === 'client';
   const hasAck = Boolean(compliance.hasAck ?? compliance.participantAcknowledged);
   const hasLockedNote = Boolean(
     compliance.hasLockedNote
@@ -35,6 +36,7 @@ export default function ComplianceChecklist({ compliance, className }) {
   const canApprove = compliance.canApprove != null
     ? Boolean(compliance.canApprove)
     : blockers.length === 0;
+  const recordReady = hasAck && hasLockedNote && !ackStale && !noteOverdue;
 
   const rows = [
     {
@@ -42,29 +44,35 @@ export default function ComplianceChecklist({ compliance, className }) {
       ok: hasAck && !ackStale,
       soft: hasAck && ackStale,
       label: !hasAck
-        ? 'Participant acknowledgement required'
+        ? (isClient ? 'Your acknowledgement is still needed' : 'Participant acknowledgement required')
         : ackStale
-          ? 'Acknowledgement is stale — hours changed after signing'
-          : 'Participant acknowledged',
+          ? (isClient
+            ? 'Hours changed after you signed — please acknowledge again'
+            : 'Acknowledgement is stale — hours changed after signing')
+          : (isClient ? 'You have acknowledged this session' : 'Participant acknowledged'),
     },
     {
       key: 'note',
       ok: hasLockedNote,
       label: hasLockedNote
         ? draftNoteCount > 0
-          ? `Locked progress note on file (${draftNoteCount} extra draft${draftNoteCount === 1 ? '' : 's'})`
-          : 'Locked progress note on file'
-        : 'At least one locked progress note required',
+          ? (isClient
+            ? `Progress note on file (${draftNoteCount} draft${draftNoteCount === 1 ? '' : 's'} still open)`
+            : `Locked progress note on file (${draftNoteCount} extra draft${draftNoteCount === 1 ? '' : 's'})`)
+          : (isClient ? 'Progress note on file' : 'Locked progress note on file')
+        : (isClient
+          ? 'Waiting for your support worker to lock a progress note'
+          : 'At least one locked progress note required'),
     },
     {
       key: 'timing',
       ok: !noteOverdue && !noteLate,
       soft: noteLate && !noteOverdue,
       label: noteOverdue
-        ? 'Progress note overdue'
+        ? (isClient ? 'Progress note is overdue' : 'Progress note overdue')
         : noteLate
-          ? 'Progress note late'
-          : 'Note timing acceptable',
+          ? (isClient ? 'Progress note was submitted late' : 'Progress note late')
+          : (isClient ? 'Note timing looks fine' : 'Note timing acceptable'),
     },
   ];
 
@@ -72,23 +80,25 @@ export default function ComplianceChecklist({ compliance, className }) {
     rows.push({
       key: 'breaks',
       ok: false,
-      label: 'Break times need correction',
+      label: isClient ? 'Break times need a correction' : 'Break times need correction',
     });
   }
 
   return (
     <div className={cn('space-y-3', className)}>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={canApprove ? 'success' : 'error'} size="lg">
-          {canApprove ? 'Ready to approve' : 'Blocked'}
+        <Badge variant={(isClient ? recordReady : canApprove) ? 'success' : 'error'} size="lg">
+          {isClient
+            ? (recordReady ? 'Record complete' : 'Action needed')
+            : (canApprove ? 'Ready to approve' : 'Blocked')}
         </Badge>
         {hasAck ? (
-          <Badge variant="success" size="lg" fill="outline">Ack</Badge>
+          <Badge variant="success" size="lg" fill="outline">Acknowledged</Badge>
         ) : (
-          <Badge variant="error" size="lg" fill="outline">Ack needed</Badge>
+          <Badge variant="error" size="lg" fill="outline">Acknowledge needed</Badge>
         )}
         {hasLockedNote ? (
-          <Badge variant="success" size="lg" fill="outline">Note locked</Badge>
+          <Badge variant="success" size="lg" fill="outline">Note on file</Badge>
         ) : (
           <Badge variant="warning" size="lg" fill="outline">Note needed</Badge>
         )}
@@ -110,7 +120,7 @@ export default function ComplianceChecklist({ compliance, className }) {
         ))}
       </ul>
 
-      {blockers.length > 0 ? (
+      {blockers.length > 0 && !isClient ? (
         <div className="rounded-sm border border-border-error bg-bg-error-subtle px-3 py-2.5">
           <p className="text-body-sm font-medium text-fg-error">Blockers</p>
           <ul className="mt-1.5 space-y-1">
@@ -128,7 +138,7 @@ export default function ComplianceChecklist({ compliance, className }) {
         <div className="rounded-sm border border-border-warning bg-bg-warning-subtle px-3 py-2.5">
           <p className="flex items-center gap-1.5 text-body-sm font-medium text-fg-warning">
             <Clock3 className="size-3.5" aria-hidden />
-            Warnings
+            {isClient ? 'Things to be aware of' : 'Warnings'}
           </p>
           <ul className="mt-1.5 space-y-1">
             {warnings.map((w) => (
@@ -142,9 +152,13 @@ export default function ComplianceChecklist({ compliance, className }) {
       ) : null}
 
       <p className="text-body-sm text-fg-secondary">
-        {canApprove
-          ? 'All approval gates are clear.'
-          : 'Clear blockers before approving this care record.'}
+        {isClient
+          ? (recordReady
+            ? 'This session has the note and acknowledgement needed for your care record.'
+            : 'Finish the open items above so this session stays complete for your care record.')
+          : (canApprove
+            ? 'All approval gates are clear.'
+            : 'Clear blockers before approving this care record.')}
       </p>
     </div>
   );
@@ -153,4 +167,5 @@ export default function ComplianceChecklist({ compliance, className }) {
 ComplianceChecklist.propTypes = {
   compliance: PropTypes.object,
   className: PropTypes.string,
+  audience: PropTypes.oneOf(['admin', 'client']),
 };

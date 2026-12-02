@@ -85,7 +85,7 @@ const ProgressBar = ({
 
   return (
     <section className={className} aria-label="Onboarding progress" data-variant={variant} data-animated={animated}>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
         <div className="min-w-0 max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
             <Badge size="lg" variant="brand" fill="subtle">
@@ -98,13 +98,13 @@ const ProgressBar = ({
               </p>
             ) : null}
           </div>
-          <h1 className="mt-3 text-display-xs font-semibold text-fg-primary">{heading}</h1>
-          <p className="mt-2 max-w-2xl text-body-sm text-fg-secondary">{supporting}</p>
+          <h1 className="mt-2 text-display-xs font-semibold text-fg-primary sm:mt-3">{heading}</h1>
+          <p className="mt-1.5 max-w-2xl text-body-sm text-fg-secondary sm:mt-2">{supporting}</p>
         </div>
       </div>
 
       <div
-        className="mt-6 h-1.5 overflow-hidden rounded-full bg-bg-tertiary md:mx-[var(--progress-inset)]"
+        className="mt-4 h-1.5 overflow-hidden rounded-full bg-bg-tertiary mx-[var(--progress-inset)] sm:mt-6"
         style={{ '--progress-inset': trackInset }}
         role="progressbar"
         aria-valuenow={rounded}
@@ -118,7 +118,10 @@ const ProgressBar = ({
         />
       </div>
 
-      <ol className="mt-4 flex gap-1 overflow-x-auto pb-1 md:grid md:overflow-visible" style={{ gridTemplateColumns: `repeat(${totalSteps}, minmax(0, 1fr))` }}>
+      <ol
+        className="mt-3 grid w-full gap-0.5 sm:mt-4 sm:gap-1"
+        style={{ gridTemplateColumns: `repeat(${totalSteps}, minmax(0, 1fr))` }}
+      >
         {stepsData.map((step) => {
           const isCurrent = step.number === normalizedStep;
           const circle = step.completed
@@ -127,19 +130,26 @@ const ProgressBar = ({
               ? 'bg-bg-brand-solid text-fg-on-brand'
               : 'border border-border-strong bg-bg-elevated text-fg-secondary';
           return (
-            <li key={step.number} className="w-[6.75rem] shrink-0 md:w-auto md:min-w-0">
+            <li key={step.number} className="min-w-0">
               <button
                 type="button"
                 aria-current={isCurrent ? 'step' : undefined}
+                aria-label={step.label}
                 onClick={() => handleStepClick(step.number)}
-                className={`flex w-full flex-col items-center gap-2 rounded-sm px-1 py-1 text-center focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] ${
+                className={`flex w-full min-w-0 flex-col items-center gap-1 rounded-sm px-0.5 py-1 text-center focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] sm:gap-2 sm:px-1 ${
                   step.available ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
                 }`}
               >
-                <span className={`flex h-8 w-8 items-center justify-center rounded-full text-body-sm font-medium tabular-nums ${circle}`}>
-                  {step.completed ? <Check className="h-4 w-4" aria-hidden="true" /> : step.number}
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-medium tabular-nums sm:h-8 sm:w-8 sm:text-body-sm ${circle}`}
+                >
+                  {step.completed ? <Check className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" /> : step.number}
                 </span>
-                <span className={`w-full text-body-sm ${isCurrent || step.completed ? 'font-medium text-fg-primary' : 'text-fg-secondary'}`}>
+                <span
+                  className={`w-full max-w-full break-words text-[10px] leading-tight sm:text-body-sm sm:leading-snug ${
+                    isCurrent || step.completed ? 'font-medium text-fg-primary' : 'text-fg-secondary'
+                  }`}
+                >
                   {step.label}
                 </span>
               </button>

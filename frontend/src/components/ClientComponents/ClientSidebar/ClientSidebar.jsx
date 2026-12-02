@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
-  Bell,
+  Calendar,
   ChevronDown,
   ChevronRight,
   ClipboardList,
@@ -12,7 +12,6 @@ import {
   Flag,
   FolderOpen,
   History,
-  Languages,
   LayoutDashboard,
   LogOut,
   MessageSquare,
@@ -21,10 +20,9 @@ import {
   Receipt,
   Settings,
   Shield,
-  ShieldCheck,
+  TriangleAlert,
   User,
   Users,
-  Heart,
 } from 'lucide-react';
 import { Badge } from '../../ui/badge';
 import { SignOutConfirmDialog } from '../../common/SignOutConfirmDialog';
@@ -38,7 +36,8 @@ const FULL_WIDTH = '280px';
 
 /** Phase-2 product surfaces — ungated once routes + pages ship. */
 const CLIENT_NAV_FLAGS = {
-  workforceMessages: true,
+  // Direct client↔worker chat is off for now (no admin mediation yet).
+  workforceMessages: false,
   documents: true,
   team: true,
   analytics: true,
@@ -135,28 +134,25 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
   const isOrganization = accountType === 'organization';
 
   const menuItems = useMemo(() => {
-    const profileChildren = [
-      { id: 'basic-info', label: 'Basic Information', icon: User, path: '/client/profile' },
-      ...(!isOrganization
-        ? [
-          { id: 'preferences', label: 'Care Preferences', icon: Heart, path: '/client/profile/preferences' },
-          { id: 'care-plan', label: 'Care Plan', icon: ClipboardList, path: '/client/profile/care-plan' },
-        ]
-        : []),
-      { id: 'communication', label: 'Communication', icon: MessageSquare, path: '/client/profile/communication' },
-    ];
-
     const workforceChildren = [
       { id: 'requests', label: 'Job Requests', icon: ClipboardList, path: '/client/workforce/requests' },
       ...(CLIENT_NAV_FLAGS.workforceMessages
         ? [{ id: 'messages', label: 'Messages', icon: MessageSquare, path: '/client/workforce/messages' }]
         : []),
       { id: 'sessions', label: 'Sessions', icon: History, path: '/client/workforce/sessions' },
+      { id: 'roster', label: 'My schedule', icon: Calendar, path: '/client/roster' },
     ];
 
     return [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/client-dashboard' },
-      { id: 'profile', label: 'Profile', icon: User, children: profileChildren },
+      // Profile sections live in ClientProfileShell tabs — no sidebar submenu.
+      {
+        id: 'profile',
+        label: 'Profile',
+        icon: User,
+        path: '/client/profile',
+        matchPrefix: '/client/profile',
+      },
       {
         id: 'workforce',
         label: 'Workforce',
@@ -172,6 +168,7 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
             { id: 'all-documents', label: 'All Documents', icon: FileText, path: '/client/documents' },
             { id: 'pending-verification', label: 'Pending Verification', icon: Flag, path: '/client/documents/pending' },
             { id: 'expiring-soon', label: 'Expiring Soon', icon: History, path: '/client/documents/expiring' },
+            { id: 'expired-documents', label: 'Expired', icon: TriangleAlert, path: '/client/documents/expired' },
           ],
         }]
         : []),
@@ -198,27 +195,21 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
         : []),
       ...(CLIENT_NAV_FLAGS.analytics
         ? [{
+          // Analytics sections live in ClientAnalyticsShell tabs — no sidebar submenu.
           id: 'analytics',
-          label: 'Analytics & Insights',
+          label: 'Analytics',
           icon: Activity,
-          children: [
-            { id: 'engagement', label: 'Engagement Metrics', icon: Activity, path: '/client/analytics/engagement' },
-            { id: 'activity', label: 'Activity History', icon: History, path: '/client/analytics/activity' },
-            { id: 'audit-log', label: 'Audit Log', icon: History, path: '/client/analytics/audit-log' },
-          ],
+          path: '/client/analytics/engagement',
+          matchPrefix: '/client/analytics',
         }]
         : []),
+      // Settings sections live in ClientSettingsShell tabs — no sidebar submenu.
       {
         id: 'settings',
         label: 'Settings',
         icon: Settings,
-        children: [
-          { id: 'general', label: 'General Settings', icon: Settings, path: '/client/settings/general' },
-          { id: 'security', label: 'Security & Privacy', icon: Shield, path: '/client/settings/security' },
-          { id: 'notifications', label: 'Notifications', icon: Bell, path: '/client/settings/notifications' },
-          { id: 'consents', label: 'Consents & Privacy', icon: ShieldCheck, path: '/client/settings/consents' },
-          { id: 'locale', label: 'Language & Region', icon: Languages, path: '/client/settings/locale' },
-        ],
+        path: '/client/settings/general',
+        matchPrefix: '/client/settings',
       },
     ];
   }, [isOrganization]);
@@ -250,24 +241,13 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
 
   useEffect(() => {
     const currentPath = location.pathname;
-    let selectedChildId = null;
     let parentId = null;
 
     menuItems.forEach((item) => {
-      if (item.path === currentPath) {
-        selectedChildId = item.id;
-      }
       item.children?.forEach((child) => {
-        if (child.path === currentPath) {
-          selectedChildId = child.id;
-          parentId = item.id;
-        }
+        if (child.path === currentPath) parentId = item.id;
       });
     });
-
-    if (!selectedChildId && currentPath.includes('client-dashboard')) {
-      selectedChildId = 'dashboard';
-    }
 
     if (parentId) {
       setOpenMenus((prev) => ({ ...prev, [parentId]: true }));
@@ -277,6 +257,7 @@ const ClientSidebar = ({ navigate: navigateProp, reserveSpace = true }) => {
   const selectedId = useMemo(() => {
     const currentPath = location.pathname;
     for (const item of menuItems) {
+      if (item.matchPrefix && currentPath.startsWith(item.matchPrefix)) return item.id;
       if (item.path === currentPath) return item.id;
       const child = item.children?.find((entry) => entry.path === currentPath);
       if (child) return child.id;

@@ -40,7 +40,7 @@ const OverviewAlerts = ({ alerts = [] }) => {
   if (!alerts.length) return null;
 
   return (
-    <section aria-label="Action items" className="border-y border-border-default">
+    <section aria-label="Action items" className="overflow-hidden rounded-sm border border-border-default bg-bg-elevated">
       <ul className="divide-y divide-border-default">
         {alerts.map((alert) => {
           const priority = alert.priority || 'medium';
@@ -55,7 +55,7 @@ const OverviewAlerts = ({ alerts = [] }) => {
                 type="button"
                 onClick={() => alert.href && navigate(alert.href)}
                 aria-label={`${alert.message} ${actionLabel}`}
-                className="group flex w-full cursor-pointer items-center gap-3 py-3.5 text-left hover:bg-bg-elevated focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+                className="group flex min-h-11 w-full cursor-pointer items-center gap-3 px-3 py-3 text-left hover:bg-bg-secondary focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] sm:px-4 sm:py-3.5"
               >
                 <span
                   className={`inline-flex size-9 shrink-0 items-center justify-center rounded-sm ${tone.iconWrap}`}

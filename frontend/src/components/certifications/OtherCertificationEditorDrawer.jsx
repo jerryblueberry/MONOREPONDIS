@@ -10,6 +10,7 @@ import {
   createOtherCertification,
   fetchOtherCertificationById,
   updateOtherCertificationById,
+  replaceWorkerCertification,
 } from '../../api/axios';
 import { deleteCloudinaryImage } from '../../api/cloudinary';
 import CertDocumentsField from './CertDocumentsField';
@@ -46,6 +47,7 @@ export default function OtherCertificationEditorDrawer({
       setInitialDocuments([]);
       return;
     }
+    // edit + replace both load the existing other-cert as the draft baseline
     if (!id) return;
     setLoading(true);
     try {
@@ -120,20 +122,22 @@ export default function OtherCertificationEditorDrawer({
         })),
       };
       let saved;
-      if (mode === 'create') {
+      if (mode === 'replace' && id) {
+        const res = await replaceWorkerCertification(id, {
+          certPath: 'otherCertifications',
+          ...payload,
+        });
+        saved = res?.data?.data?.replacement || res?.data?.data;
+        await queryClient.invalidateQueries({ queryKey: ['onboarding'] });
+      } else if (mode === 'create') {
         const res = await createOtherCertification(payload);
         saved = res?.data?.data;
+        applyOtherCertificationToOnboardingCache(queryClient, saved, 'create');
       } else {
         const res = await updateOtherCertificationById(id, payload);
         saved = res?.data?.data;
+        applyOtherCertificationToOnboardingCache(queryClient, saved, 'upsert');
       }
-      // Patch cache instead of invalidating — avoids duplicate /onboarding/resume fetches
-      // (drawer + parent both used to invalidate).
-      applyOtherCertificationToOnboardingCache(
-        queryClient,
-        saved,
-        mode === 'create' ? 'create' : 'upsert',
-      );
       onSaved?.(saved);
       onClose?.();
     } catch (error) {
@@ -232,7 +236,7 @@ export default function OtherCertificationEditorDrawer({
 OtherCertificationEditorDrawer.propTypes = {
   open: PropTypes.bool,
   id: PropTypes.string,
-  mode: PropTypes.oneOf(['edit', 'create']),
+  mode: PropTypes.oneOf(['edit', 'create', 'replace']),
   onClose: PropTypes.func,
   onSaved: PropTypes.func,
 };

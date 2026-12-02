@@ -219,6 +219,7 @@ router.get(
     query('workerId').optional().isMongoId().withMessage('Invalid worker ID'),
     query('page').optional().isInt({ min: 1 }).withMessage('Page must be >= 1'),
     query('limit').optional().isInt({ min: 1, max: 100 }).withMessage('Limit must be between 1 and 100'),
+    query('includeAuditLogs').optional().isIn(['true', 'false']).withMessage('includeAuditLogs must be true or false'),
   ],
   ProgressNoteController.getProgressNotesByTimesheet,
 );
@@ -231,6 +232,28 @@ router.get(
     query('limit').optional().isInt({ min: 1, max: 100 }),
   ],
   ProgressNoteController.listProgressNotesForReview,
+);
+
+router.get(
+  '/correction-queue',
+  authMiddleware.restrictTo('admin'),
+  [
+    query('page').optional().isInt({ min: 1 }),
+    query('limit').optional().isInt({ min: 1, max: 100 }),
+  ],
+  ProgressNoteController.listOpenCorrectionRequests,
+);
+
+router.post(
+  '/:id/correction-request/:requestId/resolve',
+  authMiddleware.restrictTo('admin'),
+  [
+    param('id').isMongoId().withMessage('Invalid progress note ID'),
+    param('requestId').isMongoId().withMessage('Invalid correction request ID'),
+    body('decision').isIn(['resolve', 'decline']).withMessage("decision must be 'resolve' or 'decline'"),
+    body('note').optional().trim().isLength({ max: 500 }),
+  ],
+  ProgressNoteController.resolveCorrectionRequest,
 );
 
 router.post(

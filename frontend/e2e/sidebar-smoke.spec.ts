@@ -32,6 +32,9 @@ const workerLinks = [
 
 const adminLinks = [
   '/admin-dashboard',
+  '/admin/queues',
+  '/admin/compliance/workers',
+  '/admin/compliance/documents',
   '/admin/users',
   '/time-sheets',
   '/admin/care-record-compliance',

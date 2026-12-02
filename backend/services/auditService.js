@@ -175,23 +175,43 @@ class AuditService {
   }
 
   static async getProgressNotesAuditLogs(progressNoteIds, options = {}) {
-    const { page = 1, limit = 50, sort = { createdAt: -1 } } = options;
+    const {
+      page = 1,
+      limit = 50,
+      sort = { createdAt: -1 },
+      skipCount = false,
+    } = options;
     const skip = (page - 1) * limit;
 
+    const match = {
+      entityType: 'ProgressNote',
+      entityId: { $in: progressNoteIds },
+    };
+
+    const logsPromise = AuditLog.find(match)
+      .select('entityType entityId action description changes createdBy createdAt subjectUserId')
+      .sort(sort)
+      .skip(skip)
+      .limit(limit)
+      .populate('createdBy', 'firstName lastName email name')
+      .lean();
+
+    if (skipCount) {
+      const logs = await logsPromise;
+      return {
+        logs,
+        pagination: {
+          page,
+          limit,
+          total: logs.length,
+          totalPages: logs.length ? 1 : 0,
+        },
+      };
+    }
+
     const [logs, total] = await Promise.all([
-      AuditLog.find({
-        entityType: 'ProgressNote',
-        entityId: { $in: progressNoteIds },
-      })
-        .sort(sort)
-        .skip(skip)
-        .limit(limit)
-        .populate('createdBy', 'firstName lastName email name')
-        .lean(),
-      AuditLog.countDocuments({
-        entityType: 'ProgressNote',
-        entityId: { $in: progressNoteIds },
-      }),
+      logsPromise,
+      AuditLog.countDocuments(match),
     ]);
 
     return {

@@ -533,7 +533,37 @@ const jobSchema = new mongoose.Schema({
   // Expiry date (auto-calculated or manual)
   expiresAt: {
     type: Date
-  }
+  },
+
+  /**
+   * Frozen compliance snapshot at hire/fill (Phase 3).
+   * Source was evaluateWorkerEligibility at capture time — do not re-compute for audit.
+   */
+  complianceSnapshot: {
+    capturedAt: Date,
+    policyVersion: { type: String, default: 'v1-static' },
+    eligible: Boolean,
+    blockers: [{ code: String, requirement: String, reason: String, _id: false }],
+    warnings: [{ code: String, requirement: String, reason: String, _id: false }],
+    dimensions: { type: mongoose.Schema.Types.Mixed },
+    matchIndex: {
+      hasNdisScreening: Boolean,
+      hasPoliceCheck: Boolean,
+      hasWwcc: Boolean,
+      screeningExpiry: Date,
+      policeCheckExpiry: Date,
+      matchabilityScore: Number,
+      slotCount: Number,
+    },
+    verificationOverall: String,
+    workerUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    workerProfileId: { type: mongoose.Schema.Types.ObjectId, ref: 'WorkerProfile' },
+    jobId: { type: mongoose.Schema.Types.ObjectId, ref: 'Job' },
+    triggeredBy: {
+      type: String,
+      enum: ['hire', 'fill', 'admin'],
+    },
+  },
   
 }, {
   timestamps: true,
@@ -547,6 +577,8 @@ const jobSchema = new mongoose.Schema({
 
 // Core indexes
 jobSchema.index({ status: 1, createdAt: -1 });
+jobSchema.index({ status: 1, updatedAt: -1 });
+jobSchema.index({ status: 1, 'complianceSnapshot.eligible': 1 });
 jobSchema.index({ employer: 1, status: 1 });
 jobSchema.index({ clientProfile: 1 });
 jobSchema.index({ expiresAt: 1 });
@@ -1108,7 +1140,11 @@ jobSchema.methods.addApplicant = async function(workerId, worker = null) {
   );
   
   if (alreadyApplied) {
-    throw new Error('Worker has already applied to this job');
+    const err = new Error('You have already applied for this job.');
+    err.statusCode = 409;
+    err.isOperational = true;
+    err.code = 'ALREADY_APPLIED';
+    throw err;
   }
   
   // Fetch WorkerProfile if not provided (matchIndex-based scoring)
@@ -1145,6 +1181,48 @@ jobSchema.methods.addApplicant = async function(workerId, worker = null) {
     matchFactors: matchFactors
   });
   
+  return this.save();
+};
+
+/**
+ * Worker withdraws their own application (pending / shortlisted only).
+ *
+ * @param {String} workerId - Worker user id
+ * @returns {Promise<Job>} Updated job
+ */
+jobSchema.methods.withdrawApplicant = async function(workerId) {
+  const index = this.applicants.findIndex(
+    (applicant) => applicant.worker.toString() === workerId.toString()
+  );
+
+  if (index === -1) {
+    const err = new Error('You have not applied for this job.');
+    err.statusCode = 404;
+    err.isOperational = true;
+    err.code = 'APPLICATION_NOT_FOUND';
+    throw err;
+  }
+
+  const applicant = this.applicants[index];
+  const status = String(applicant.status || 'pending').toLowerCase();
+
+  if (status === 'hired') {
+    const err = new Error('This application was already accepted and cannot be withdrawn.');
+    err.statusCode = 400;
+    err.isOperational = true;
+    err.code = 'APPLICATION_LOCKED';
+    throw err;
+  }
+
+  if (status === 'rejected') {
+    const err = new Error('This application was already closed by the client.');
+    err.statusCode = 400;
+    err.isOperational = true;
+    err.code = 'APPLICATION_CLOSED';
+    throw err;
+  }
+
+  this.applicants.splice(index, 1);
   return this.save();
 };
 

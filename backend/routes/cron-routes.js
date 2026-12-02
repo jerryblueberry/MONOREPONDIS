@@ -64,6 +64,21 @@ router.get('/health', healthCheck);
  */
 router.post('/care-record-reminders', runCareRecordReminders);
 
+const documentExpiryController = require('../controllers/document-expiry-controller');
+
+/**
+ * @route   POST /api/cron/notification-outbox
+ * @desc    Process Mongo email outbox (retries) — no BullMQ
+ * @access  Bearer CRON_SECRET
+ */
+router.post('/notification-outbox', documentExpiryController.processOutboxCron);
+
+const rosteringRoutes = require('./rostering-routes');
+router.post('/roster/expire-offers', rosteringRoutes.cronExpireOffers);
+router.post('/roster/compliance-recheck', rosteringRoutes.cronComplianceRecheck);
+router.post('/roster/reminders', rosteringRoutes.cronReminders);
+router.post('/roster/generate-recurring', rosteringRoutes.cronGenerateRecurring);
+
 // Admin-only endpoints (require authentication)
 
 /**

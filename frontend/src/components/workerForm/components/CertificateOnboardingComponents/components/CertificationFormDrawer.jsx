@@ -29,6 +29,8 @@ import {
   getFieldTooltip,
   isWorkingWithChildrenCheck,
 } from '../utils/certificationHelpers';
+import OcrLlmModeToggle from '../../../../documentOcr/OcrLlmModeToggle';
+import OcrReviewBanner from '../../../../documentOcr/OcrReviewBanner';
 
 const { Option } = Select;
 
@@ -149,6 +151,9 @@ const CertificationFormDrawer = ({
   uploadDisabled,
   isOcrExtracting = false,
   ocrHint = '',
+  ocrReview = null,
+  ocrUseLlm = false,
+  onOcrUseLlmChange,
   onClose,
   onFinish,
   onDocumentUpload,
@@ -227,30 +232,54 @@ const CertificationFormDrawer = ({
         style={{ marginBottom: 16 }}
       />
 
-      {(isOcrExtracting || ocrHint) && (
-        <Alert
-          message={isOcrExtracting ? 'Reading your document…' : 'Document suggestions'}
-          description={
-            isOcrExtracting
-              ? 'Extracting certificate details. Manual entry stays available if anything looks wrong.'
-              : ocrHint
-          }
-          type={isOcrExtracting ? 'info' : 'success'}
-          showIcon
-          style={{ marginBottom: 16 }}
-        />
-      )}
+      {typeof onOcrUseLlmChange === 'function' ? (
+        <div style={{ marginBottom: 16 }}>
+          <OcrLlmModeToggle
+            enabled={ocrUseLlm}
+            onChange={onOcrUseLlmChange}
+            disabled={uploadDisabled || isOcrExtracting}
+          />
+        </div>
+      ) : null}
+
+      {(isOcrExtracting || ocrHint || ocrReview) ? (
+        <div style={{ marginBottom: 16 }}>
+          <OcrReviewBanner
+            extracting={isOcrExtracting}
+            review={ocrReview}
+            hint={ocrHint}
+          />
+        </div>
+      ) : null}
 
       <Form
         form={certForm}
         layout="vertical"
         onFinish={onFinish}
-        initialValues={{
-          ...cert,
-          issuedDate: cert?.issuedDate ? dayjs(cert.issuedDate) : null,
-          expiryDate: cert?.expiryDate ? dayjs(cert.expiryDate) : null,
-          degree: Array.isArray(cert?.degree) ? cert.degree : (cert?.degree ? [cert.degree] : [])
-        }}
+        initialValues={(() => {
+          const safeCert = (!cert?.documents || cert.documents.length === 0) && certType?.documentRequired
+            ? {
+                ...cert,
+                number: undefined,
+                issuer: undefined,
+                issuedDate: undefined,
+                expiryDate: undefined,
+                dateOfCompletion: undefined,
+                degree: undefined,
+                insuranceType: undefined,
+                state: undefined,
+                country: undefined,
+              }
+            : cert;
+          return {
+            ...safeCert,
+            issuedDate: safeCert?.issuedDate ? dayjs(safeCert.issuedDate) : null,
+            expiryDate: safeCert?.expiryDate ? dayjs(safeCert.expiryDate) : null,
+            degree: Array.isArray(safeCert?.degree)
+              ? safeCert.degree
+              : (safeCert?.degree ? [safeCert.degree] : []),
+          };
+        })()}
         onFieldsChange={handleFieldsChange}
       >
         <RenderEducationFields
@@ -464,9 +493,10 @@ const CertificationFormDrawer = ({
                   return Upload.LIST_IGNORE;
                 }
 
-                const currentCount = normalizedFileList.length;
-                if (currentCount + fileList.length > maxFiles) {
-                  toast.error(`You can only upload ${maxFiles - currentCount} more document(s)`);
+                // Allow replace-when-full: parent drops superseded docs so preview
+                // does not keep GETting deleted Cloudinary URLs.
+                if (fileList.length > maxFiles) {
+                  toast.error(`You can only upload up to ${maxFiles} document(s)`);
                   return Upload.LIST_IGNORE;
                 }
 

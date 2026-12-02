@@ -12,6 +12,7 @@ export const TextField = forwardRef(function TextField(
     className,
     inputClassName,
     disabled,
+    size = 'lg',
     ...inputProps
   },
   ref,
@@ -28,7 +29,7 @@ export const TextField = forwardRef(function TextField(
       <Input
         ref={ref}
         {...inputProps}
-        size="lg"
+        size={size}
         className={cn(inputClassName)}
         disabled={disabled}
         error={Boolean(error)}

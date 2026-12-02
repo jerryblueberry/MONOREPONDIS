@@ -129,7 +129,13 @@ exports.getClients = asyncHandler(async (req, res, next) => {
       'address.state': 1,
       'address.postcode': 1,
       'preferences.supportCategories': 1,
-      'profileCompleteness.percentage': 1
+      'preferences.preferredRegions': 1,
+      'profileCompleteness.percentage': 1,
+      'consents.dataSharing': 1,
+      'consents.consentVersion': 1,
+      'flags.onHold': 1,
+      'flags.manualReviewRequired': 1,
+      documents: 1,
     };
 
     // 5) query - populate user data for individual clients
@@ -144,9 +150,23 @@ exports.getClients = asyncHandler(async (req, res, next) => {
       ClientProfile.countDocuments(queryFilter)
     ]);
 
+    const { computeClientReadiness } = require('../../services/clientReadinessService');
+    const itemsWithReadiness = items.map((item) => {
+      const readiness = computeClientReadiness(item);
+      const { documents, ...rest } = item;
+      return {
+        ...rest,
+        readiness: {
+          readyForMatching: readiness.readyForMatching,
+          blockerCount: readiness.blockers.length,
+          warningCount: readiness.warnings.length,
+        },
+      };
+    });
+
     const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
 
-    return sendSuccess(res, 200, items, {
+    return sendSuccess(res, 200, itemsWithReadiness, {
       page,
       limit,
       total,
@@ -192,7 +212,10 @@ exports.getClientById = asyncHandler(async (req, res, next) => {
       return next(new AppError('Client profile has been deleted. Use ?includeDeleted=true to view deleted profiles.', 404));
     }
 
-    return sendSuccess(res, 200, doc);
+    const { computeClientReadiness } = require('../../services/clientReadinessService');
+    const readiness = computeClientReadiness(doc);
+
+    return sendSuccess(res, 200, { ...doc, readiness });
   } catch (err) {
     next(err);
   }

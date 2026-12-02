@@ -122,7 +122,7 @@
 
 .wrk-dashboard-user-menu-button:hover {
   background: var(--bg-secondary, #f9fafb);
-  border-color: var(--border-default, #e5e7eb);
+  border-color: transparent;
 }
 
 .wrk-dashboard-user-menu-button:hover .wrk-dashboard-user-name {

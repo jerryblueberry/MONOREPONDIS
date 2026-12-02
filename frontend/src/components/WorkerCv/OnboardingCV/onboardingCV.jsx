@@ -19,6 +19,7 @@ import useOnboardingStore from '../../../stores/useOnboardingStore';
 import DocumentPreview from '../../workerForm/Modals/DocumentPreview';
 import { processCertificationDocument } from '../../../api/documentOcr';
 import { mapCvOcrToProfilePatch } from '../../../lib/documentOcr/mapCvOcrToProfile';
+import OcrLlmModeToggle from '../../documentOcr/OcrLlmModeToggle';
 
 // Helper to extract Cloudinary public_id from a URL
 const extractCloudinaryPublicId = (url) => {
@@ -38,6 +39,7 @@ const OnboardingCV = ({ cvError }) => {
   const { user } = useAuth();
   const [localCV, setLocalCV] = useState(CV || null);
   const [isUploading, setIsUploading] = useState(false);
+  const [ocrUseLlm, setOcrUseLlm] = useState(false);
   const [showCVPreview, setShowCVPreview] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [showError, setShowError] = useState(false);
@@ -129,16 +131,23 @@ const OnboardingCV = ({ cvError }) => {
         }
         toast.success(existingPublicId ? 'CV updated successfully!' : 'CV uploaded successfully!');
 
-        const ocrResponse = await processCertificationDocument({
-          file_url: cvData.url,
-          external_document_id: finalPublicId,
-          mime_type: fileType,
-          file_type_hint: fileType,
-          certification_type_name: 'CV',
-          expected_document_type: 'cv',
-          force: true,
-        });
-        if (ocrResponse) {
+        // Unblock the upload UI immediately — OCR can fill fields in the background.
+        setIsUploading(false);
+        setIsDragOver(false);
+
+        void processCertificationDocument(
+          {
+            file_url: cvData.url,
+            external_document_id: finalPublicId,
+            mime_type: fileType,
+            file_type_hint: fileType,
+            certification_type_name: 'CV',
+            expected_document_type: 'cv',
+            hinted_document_type: 'cv',
+          },
+          { enhanceWithAi: ocrUseLlm },
+        ).then((ocrResponse) => {
+          if (!ocrResponse) return;
           const { updateProfile, updateWorkHistory } = useOnboardingStore.getState();
           const patch = mapCvOcrToProfilePatch(ocrResponse, useOnboardingStore.getState(), {
             replaceSummaryAndExperience: true,
@@ -148,10 +157,10 @@ const OnboardingCV = ({ cvError }) => {
           if (patch.filled.length) {
             toast.success('Updated your summary, skills, languages, and experience from the CV. Review them before you continue.');
           }
-        }
-      } else {
-        throw new Error('Upload failed: Invalid response from Cloudinary');
+        });
+        return;
       }
+      throw new Error('Upload failed: Invalid response from Cloudinary');
     } catch (error) {
       console.error('CV upload error:', error);
       toast.error(error.message || 'Failed to upload CV. Please try again.');
@@ -461,6 +470,13 @@ const OnboardingCV = ({ cvError }) => {
         }}
         disabled={isUploading}
         style={{ display: 'none' }}
+      />
+
+      <OcrLlmModeToggle
+        enabled={ocrUseLlm}
+        onChange={setOcrUseLlm}
+        disabled={isUploading}
+        className="mb-3"
       />
 
       {localCV || CV ? renderCVAdded() : renderUploadZone()}

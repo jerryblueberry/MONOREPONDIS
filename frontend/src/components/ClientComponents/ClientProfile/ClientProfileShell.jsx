@@ -11,7 +11,7 @@ import {
 } from '../../../stores/useClientProfileStore';
 import { Skeleton } from '../../ui/skeleton';
 
-const ClientProfileShell = ({ title, description, children, statusBanner = null }) => {
+const ClientProfileShell = ({ title, description, actions = null, children, statusBanner = null }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -64,11 +64,20 @@ const ClientProfileShell = ({ title, description, children, statusBanner = null 
         <main className="ml-[72px] flex min-h-0 w-[calc(100%-72px)] flex-1 flex-col overflow-x-clip overflow-y-auto overscroll-contain px-4 pb-10 transition-[margin,width] duration-200 ease-out min-[900px]:ml-[var(--client-sidebar-width,280px)] min-[900px]:w-[calc(100%-var(--client-sidebar-width,280px))]">
           <div className="flex w-full flex-col">
             <header className="min-w-0 pb-6 pt-6">
-              <p className="text-body-sm text-fg-secondary">Profile</p>
-              <h1 className="mt-1 text-display-xs font-semibold text-fg-primary">{title}</h1>
-              {description ? (
-                <p className="mt-2 max-w-2xl text-body-sm text-fg-secondary">{description}</p>
-              ) : null}
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-body-sm text-fg-secondary">Profile</p>
+                  <h1 className="mt-1 text-display-xs font-semibold text-fg-primary">{title}</h1>
+                  {description ? (
+                    <p className="mt-2 max-w-2xl text-body-sm text-fg-secondary">{description}</p>
+                  ) : null}
+                </div>
+                {actions ? (
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 pt-1 sm:pt-6">
+                    {actions}
+                  </div>
+                ) : null}
+              </div>
             </header>
 
             {isProfileLoading ? (

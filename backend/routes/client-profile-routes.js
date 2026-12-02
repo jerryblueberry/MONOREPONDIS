@@ -39,6 +39,7 @@ const { validateClientProfileStep } = require('../middlewares/zodValidate');
 const clientOnboarding = require('../controllers/client-controllers/clientOnboarding');
 const profileManagement = require('../controllers/client-controllers/clientProfileManagement');
 const documents = require('../controllers/client-controllers/clientDocuments');
+const clientDocumentOcr = require('../controllers/client-controllers/clientDocumentOcr');
 const billing = require('../controllers/client-controllers/clientBilling');
 const team = require('../controllers/client-controllers/clientTeam');
 const analytics = require('../controllers/client-controllers/clientAnalytics');
@@ -105,6 +106,13 @@ router.patch('/profile/communication', authMiddleware.protect, requireActiveProf
 // ═══════════════════════════════════════════════════════════════════════════════
 
 router.get('/documents', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canViewDocuments'), documents.listDocuments);
+router.post(
+  '/documents/process',
+  authMiddleware.protect,
+  requireActiveProfile,
+  requireOrgPermission('canEditProfile'),
+  clientDocumentOcr.processClientDocument,
+);
 router.post('/documents', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canEditProfile'), rateLimitProfileUpdates, documents.uploadDocument);
 router.get('/documents/status/:status', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canViewDocuments'), documents.getDocumentsByStatus);
 router.get('/documents/:id', authMiddleware.protect, requireActiveProfile, requireOrgPermission('canViewDocuments'), documents.getDocument);

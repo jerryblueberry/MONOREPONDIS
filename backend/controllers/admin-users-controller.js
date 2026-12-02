@@ -10,6 +10,8 @@ const WorkerReference = require('../models/worker-reference-model');
 const AppError = require('../utils/appError');
 const { authLogger } = require('../config/logger');
 const { getPaginationOptions, prepareSearchTerm } = require('../utils/queryHelpers');
+const { sendRegistrationMail } = require('../utils/mailer');
+const { verificationLink } = require('../utils/verificationLink');
 
 const ROLES = ['worker', 'client', 'employer', 'admin'];
 const AUTH_PROVIDERS = ['local', 'google'];
@@ -43,7 +45,18 @@ const readBoolean = (value, field, next) => {
   return null;
 };
 
-const KNOWN_PERMISSIONS = Object.freeze(['timesheet:forceApprove']);
+const KNOWN_PERMISSIONS = Object.freeze([
+  'timesheet:forceApprove',
+  'document:verify',
+  'worker:approve',
+  'queues:manage',
+  'compliance:read',
+  'matching:read',
+  'platform:settings',
+  'incidents:manage',
+  'audit:read',
+  'insights:read',
+]);
 
 const toUserRow = (doc) => ({
   id: doc._id,
@@ -509,16 +522,75 @@ exports.createUser = asyncHandler(async (req, res, next) => {
       active: true
     });
 
+    let verificationEmail = { status: 'skipped', sent: false };
+    if (!isVerified) {
+      try {
+        const verificationToken = created.createEmailVerificationToken();
+        await created.save({ validateBeforeSave: false });
+        const url = verificationLink(verificationToken, created.role);
+        const mailResult = await sendRegistrationMail({
+          email: created.email,
+          subject: 'Verify your AecusCare email',
+          message: url
+        });
+        if (mailResult && mailResult.success === false) {
+          verificationEmail = {
+            status: 'failed',
+            sent: false,
+            error: mailResult.error || 'Email delivery failed'
+          };
+          authLogger.error('Admin create user: verification email failed', {
+            adminId,
+            userId: String(created._id),
+            email: created.email,
+            error: mailResult.error,
+            errorCode: mailResult.errorCode
+          });
+        } else {
+          verificationEmail = { status: 'sent', sent: true };
+          authLogger.info('Admin create user: verification email sent', {
+            adminId,
+            userId: String(created._id),
+            email: created.email,
+            role: created.role,
+            messageId: mailResult?.messageId
+          });
+        }
+      } catch (mailError) {
+        verificationEmail = {
+          status: 'failed',
+          sent: false,
+          error: mailError.message || 'Email delivery failed'
+        };
+        authLogger.error('Admin create user: verification email exception', {
+          adminId,
+          userId: String(created._id),
+          email: created.email,
+          error: mailError.message
+        });
+      }
+    } else {
+      authLogger.info('Admin create user: marked verified, email skipped', {
+        adminId,
+        userId: String(created._id),
+        email: created.email,
+        role: created.role
+      });
+    }
+
     authLogger.info('Admin created user', {
       adminId,
       userId: String(created._id),
       email: created.email,
-      role: created.role
+      role: created.role,
+      isVerified,
+      verificationEmailStatus: verificationEmail.status
     });
 
     res.status(201).json({
       status: 'success',
-      data: toUserRow(created)
+      data: toUserRow(created),
+      meta: { verificationEmail }
     });
   } catch (error) {
     if (error?.code === 11000) {

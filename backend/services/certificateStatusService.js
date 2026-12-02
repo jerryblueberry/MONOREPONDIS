@@ -22,6 +22,37 @@ class CertificateStatusService {
         timestamp: new Date().toISOString(),
         process: 'certificate-status-update'
       });
+
+      // Prefer document-expiry orchestrator (dual-axis status + idempotent notifications)
+      try {
+        const { runDocumentExpiryJob } = require('./documentExpiryOrchestrator');
+        const orchestrated = await runDocumentExpiryJob();
+        if (orchestrated?.skipped) {
+          logger.warn('Document expiry job skipped (lock)', orchestrated);
+        }
+        if (orchestrated?.success && orchestrated.data) {
+          const data = {
+            ...orchestrated.data,
+            notificationsSent: orchestrated.data.notificationsQueued || 0,
+          };
+          const executionTime = Date.now() - startTime;
+          logger.info('✅ Certificate/document expiry orchestrator completed', {
+            executionTime: `${executionTime}ms`,
+            ...data,
+          });
+          return {
+            success: true,
+            message: 'Certificate status update completed successfully',
+            data,
+            executionTime: `${executionTime}ms`,
+            timestamp: new Date().toISOString(),
+          };
+        }
+      } catch (orchErr) {
+        logger.error('Document expiry orchestrator failed — falling back to legacy updater', {
+          error: orchErr.message,
+        });
+      }
       
       const results = {
         totalProcessed: 0,
@@ -47,6 +78,8 @@ class CertificateStatusService {
         profilesWithCertifications: workerProfiles.filter(p => p.certifications?.length > 0).length,
         profilesWithOtherCertifications: workerProfiles.filter(p => p.otherCertifications?.length > 0).length
       });
+
+      const touchedProfileIds = [];
 
       // Process each profile
       for (let i = 0; i < workerProfiles.length; i++) {
@@ -76,6 +109,15 @@ class CertificateStatusService {
             results.errors.push(...profileResults.errors);
           }
 
+          const certTouch =
+            (profileResults.updatedToExpiringSoon || 0) + (profileResults.updatedToExpired || 0) > 0 ||
+            (profileResults.certificationTypes.certifications.updated || 0) +
+              (profileResults.certificationTypes.otherCertifications.updated || 0) >
+              0;
+          if (certTouch) {
+            touchedProfileIds.push(profile._id);
+          }
+
           logger.info(`✅ Profile ${i + 1} processed successfully`, {
             profileId: profile._id,
             processed: profileResults.totalProcessed,
@@ -95,6 +137,35 @@ class CertificateStatusService {
         }
       }
 
+      let eligibilityRefresh = { refreshed: 0, errors: 0, total: 0 };
+      if (touchedProfileIds.length) {
+        try {
+          const {
+            refreshEligibilitySummaries,
+          } = require('./workerComplianceEvaluationService');
+          eligibilityRefresh = await refreshEligibilitySummaries(touchedProfileIds, {
+            concurrency: 4,
+          });
+          logger.info('♻️ Eligibility summaries refreshed after certificate cron', eligibilityRefresh);
+        } catch (refreshError) {
+          logger.error('❌ Eligibility summary refresh failed after certificate cron', {
+            error: refreshError.message,
+          });
+          results.errors.push({
+            type: 'eligibility_refresh',
+            error: refreshError.message,
+          });
+        }
+      }
+
+      try {
+        const { invalidateAdminOpsCache } = require('../utils/adminOpsCache');
+        invalidateAdminOpsCache('queues');
+        invalidateAdminOpsCache('insights');
+      } catch {
+        /* optional */
+      }
+
       const executionTime = Date.now() - startTime;
       logger.info('🎉 Certificate status update process completed', {
         executionTime: `${executionTime}ms`,
@@ -104,7 +175,8 @@ class CertificateStatusService {
           updatedToExpired: results.updatedToExpired,
           notificationsSent: results.notificationsSent,
           errorsCount: results.errors.length,
-          certificationTypes: results.certificationTypes
+          certificationTypes: results.certificationTypes,
+          eligibilityRefresh,
         }
       });
 
@@ -112,6 +184,7 @@ class CertificateStatusService {
         success: true,
         data: {
           ...results,
+          eligibilityRefresh,
           executionTime: `${executionTime}ms`,
           processedAt: new Date().toISOString()
         }

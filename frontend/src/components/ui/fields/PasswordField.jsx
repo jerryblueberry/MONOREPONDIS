@@ -6,6 +6,8 @@ export function PasswordField({
   autoComplete = 'current-password',
   placeholder = 'Enter your password',
   disabled,
+  size = 'lg',
+  showLeadingIcon = true,
   ...props
 }) {
   const [visible, setVisible] = useState(false);
@@ -13,11 +15,12 @@ export function PasswordField({
   return (
     <TextField
       {...props}
+      size={size}
       type={visible ? 'text' : 'password'}
       autoComplete={autoComplete}
       placeholder={placeholder}
       disabled={disabled}
-      leadingIcon={<Lock />}
+      leadingIcon={showLeadingIcon ? <Lock /> : undefined}
       trailingAddon={(
         <button
           type="button"

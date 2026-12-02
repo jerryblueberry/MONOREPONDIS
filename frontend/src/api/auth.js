@@ -389,6 +389,28 @@ export const resendVerificationEmail = async (email) => {
   }
 };
 
+/** Request a password-reset OTP (always returns a generic success message). */
+export const forgotPassword = async (email) => {
+  const response = await api.post('/auth/forgot-password', { email });
+  return response.data;
+};
+
+/** Verify the OTP and receive a short-lived reset token. */
+export const verifyPasswordOtp = async (email, otp) => {
+  const response = await api.post('/auth/verify-otp', { email, otp });
+  return response.data;
+};
+
+/** Set a new password using the token from verifyPasswordOtp. */
+export const resetPasswordWithToken = async ({ token, newPassword, confirmPassword }) => {
+  const response = await api.patch('/auth/reset-password', {
+    token,
+    newPassword,
+    confirmPassword,
+  });
+  return response.data;
+};
+
 export default {
   register,
   registerClient,
@@ -398,6 +420,9 @@ export default {
   getCurrentUser,
   verifyEmail,
   resendVerificationEmail,
+  forgotPassword,
+  verifyPasswordOtp,
+  resetPasswordWithToken,
   googleAuth,
   googleAuthClient
 };

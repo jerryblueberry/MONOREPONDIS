@@ -130,39 +130,57 @@ const AccountAccessPanel = ({
             disabled={pending}
             onClick={() => mutation.mutate({ isVerified: !account.isVerified })}
           />
-          {account.role === 'admin' ? (
-            <AccessRow
-              label="Force-approve timesheets"
-              status={
-                Array.isArray(account.permissions) && account.permissions.includes('timesheet:forceApprove')
-                  ? 'Enabled'
-                  : 'Off'
-              }
-              statusVariant={
-                Array.isArray(account.permissions) && account.permissions.includes('timesheet:forceApprove')
-                  ? 'warning'
-                  : 'gray'
-              }
-              helper="Allows approving a timesheet without a locked progress note when a written reason is provided. Prefer fixing the note first."
-              actionLabel={
-                Array.isArray(account.permissions) && account.permissions.includes('timesheet:forceApprove')
-                  ? 'Revoke permission'
-                  : 'Grant permission'
-              }
-              destructive={
-                Array.isArray(account.permissions) && account.permissions.includes('timesheet:forceApprove')
-              }
-              disabled={pending}
-              onClick={() => {
+          {account.role === 'admin'
+            ? [
+                {
+                  key: 'timesheet:forceApprove',
+                  label: 'Force-approve timesheets',
+                  helper:
+                    'Allows approving a timesheet without a locked progress note when a written reason is provided. Prefer fixing the note first.',
+                },
+                {
+                  key: 'document:verify',
+                  label: 'Verify documents',
+                  helper: 'Marks permission to verify worker/client credentials in ops queues.',
+                },
+                {
+                  key: 'worker:approve',
+                  label: 'Approve workers',
+                  helper: 'Marks permission to approve worker verification outcomes.',
+                },
+                {
+                  key: 'queues:manage',
+                  label: 'Manage queues',
+                  helper: 'Marks permission to work operational queues.',
+                },
+                {
+                  key: 'compliance:read',
+                  label: 'Read compliance centre',
+                  helper: 'Marks permission to view worker compliance summaries.',
+                },
+              ].map((perm) => {
                 const current = Array.isArray(account.permissions) ? account.permissions : [];
-                const has = current.includes('timesheet:forceApprove');
-                const next = has
-                  ? current.filter((p) => p !== 'timesheet:forceApprove')
-                  : [...current, 'timesheet:forceApprove'];
-                mutation.mutate({ permissions: next });
-              }}
-            />
-          ) : null}
+                const has = current.includes(perm.key);
+                return (
+                  <AccessRow
+                    key={perm.key}
+                    label={perm.label}
+                    status={has ? 'Enabled' : 'Off'}
+                    statusVariant={has ? 'warning' : 'gray'}
+                    helper={perm.helper}
+                    actionLabel={has ? 'Revoke permission' : 'Grant permission'}
+                    destructive={has}
+                    disabled={pending}
+                    onClick={() => {
+                      const next = has
+                        ? current.filter((p) => p !== perm.key)
+                        : [...current, perm.key];
+                      mutation.mutate({ permissions: next });
+                    }}
+                  />
+                );
+              })
+            : null}
         </ul>
 
         {isSelf ? (

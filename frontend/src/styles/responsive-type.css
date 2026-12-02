@@ -1,0 +1,100 @@
+/*
+ * Root-level responsive type (admin + client + worker).
+ *
+ * Do NOT tweak font-size on individual pages. Screens use token classes
+ * (text-body-sm, text-display-xs, …) from theme.css; this file scales them
+ * at the document root for small viewports.
+ *
+ * Approach:
+ *  1. Lower html rem slightly below 768px so rem-based type densifies.
+ *  2. Re-lock body/ui tokens so task text stays ≥14px and table heads ≥13px
+ *     (see UX_UI.md). Display titles tighten further for phone chrome.
+ *  3. Spacing tokens stay in px (tokens.css) — layout does not collapse.
+ */
+
+@layer base {
+  :root {
+    --text-root-scale: 1;
+  }
+
+  html {
+    font-size: calc(100% * var(--text-root-scale));
+  }
+
+  /* Match theme --breakpoint-md (768px) and navbar mobile band */
+  @media (max-width: 767.98px) {
+    :root {
+      --text-root-scale: 0.9375; /* 15px when UA default is 16px */
+
+      /*
+       * Rem values below are relative to the scaled root.
+       * Targets (approx @ 15px root): body-sm/ui-md 14px, body-md 16px,
+       * ui-sm 13px, display-xs 20px.
+       */
+      --text-ui-xs: 0.8rem;
+      --text-ui-xs--line-height: 1.066667rem;
+      --text-ui-sm: 0.866667rem;
+      --text-ui-sm--line-height: 1.2rem;
+      --text-ui-md: 0.933333rem;
+      --text-ui-md--line-height: 1.333333rem;
+      --text-ui-lg: 1.066667rem;
+      --text-ui-lg--line-height: 1.6rem;
+
+      --text-body-sm: 0.933333rem;
+      --text-body-sm--line-height: 1.466667rem;
+      --text-body-md: 1.066667rem;
+      --text-body-md--line-height: 1.733333rem;
+      --text-body-lg: 1.133333rem;
+      --text-body-lg--line-height: 1.733333rem;
+
+      --text-display-xs: 1.333333rem;
+      --text-display-xs--line-height: 1.733333rem;
+      --text-display-sm: 1.6rem;
+      --text-display-sm--line-height: 2rem;
+      --text-display-md: 1.866667rem;
+      --text-display-md--line-height: 2.266667rem;
+      --text-display-lg: 2.133333rem;
+      --text-display-lg--line-height: 2.666667rem;
+      --text-display-xl: 2.4rem;
+      --text-display-xl--line-height: 2.933333rem;
+      --text-display-2xl: 2.666667rem;
+      --text-display-2xl--line-height: 3.2rem;
+    }
+  }
+
+  /* Narrow phones — one more step denser; floors still held */
+  @media (max-width: 479.98px) {
+    :root {
+      --text-root-scale: 0.875; /* 14px when UA default is 16px */
+
+      --text-ui-xs: 0.857143rem;
+      --text-ui-xs--line-height: 1.142857rem;
+      --text-ui-sm: 0.928571rem;
+      --text-ui-sm--line-height: 1.285714rem;
+      --text-ui-md: 1rem;
+      --text-ui-md--line-height: 1.428571rem;
+      --text-ui-lg: 1.142857rem;
+      --text-ui-lg--line-height: 1.714286rem;
+
+      --text-body-sm: 1rem; /* 14px */
+      --text-body-sm--line-height: 1.571429rem;
+      --text-body-md: 1.142857rem; /* 16px */
+      --text-body-md--line-height: 1.857143rem;
+      --text-body-lg: 1.214286rem;
+      --text-body-lg--line-height: 1.857143rem;
+
+      --text-display-xs: 1.285714rem; /* 18px */
+      --text-display-xs--line-height: 1.714286rem;
+      --text-display-sm: 1.571429rem;
+      --text-display-sm--line-height: 2rem;
+      --text-display-md: 1.857143rem;
+      --text-display-md--line-height: 2.285714rem;
+      --text-display-lg: 2.142857rem;
+      --text-display-lg--line-height: 2.714286rem;
+      --text-display-xl: 2.428571rem;
+      --text-display-xl--line-height: 3rem;
+      --text-display-2xl: 2.714286rem;
+      --text-display-2xl--line-height: 3.285714rem;
+    }
+  }
+}

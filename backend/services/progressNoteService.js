@@ -17,6 +17,27 @@ const POPULATE = [
   { path: 'timesheetId', select: 'clientName clockIn clockOut status workType' },
 ];
 
+/** Heavy / rarely needed on list rows — keep payloads and hydrate cost down. */
+const LIST_SELECT =
+  '-definitionSnapshot -structuredData -customFields -sharedWith -statusHistory';
+
+const LOCKED_NOTE_STATUSES = ProgressNote.LOCKED_STATUSES || [
+  'submitted',
+  'reviewed',
+  'approved',
+  'archived',
+];
+
+const withListFlags = (note) => {
+  if (!note || typeof note !== 'object') return note;
+  const locked =
+    Boolean(note.lockedAt) ||
+    Boolean(note.archivedAt) ||
+    Boolean(note.discardedAt) ||
+    LOCKED_NOTE_STATUSES.includes(note.status);
+  return { ...note, isContentLocked: locked };
+};
+
 const DRAFT_EDITABLE_FIELDS = [
   'title',
   'content',
@@ -268,9 +289,9 @@ class ProgressNoteService {
 
   static async assertTimesheetAccess(user, timesheetId, { forMutate = false } = {}) {
     assertValidObjectId(timesheetId, 'timesheet ID');
-    const timesheet = await TimeSheet.findById(timesheetId).select(
-      'workerId clientId clientName ndisNumber clockIn clockOut status supportCategory',
-    );
+    const timesheet = await TimeSheet.findById(timesheetId)
+      .select('workerId clientId clientName ndisNumber clockIn clockOut status supportCategory')
+      .lean();
     if (!timesheet) {
       throw new AppError('Timesheet not found', 404, undefined, true, 'NOT_FOUND');
     }
@@ -467,51 +488,106 @@ class ProgressNoteService {
     return populateNote(ProgressNote.findById(note._id));
   }
 
-  static async listByTimesheet(user, timesheetId, { page = 1, limit = 10, workerId } = {}) {
-    const timesheet = await this.assertTimesheetAccess(user, timesheetId);
+  static async listByTimesheet(
+    user,
+    timesheetId,
+    { page = 1, limit = 10, workerId, includeAuditLogs } = {},
+  ) {
+    assertValidObjectId(timesheetId, 'timesheet ID');
     const numericPage = Math.max(parseInt(page, 10) || 1, 1);
     const numericLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
 
+    // archivedAt/discardedAt already applied by ProgressNote pre('find') hook
     const filter = {
       timesheetId: new mongoose.Types.ObjectId(String(timesheetId)),
-      archivedAt: null,
-      discardedAt: null,
     };
 
-    if (isAdmin(user)) {
-      const resolvedWorkerId = workerId || String(timesheet.workerId);
-      assertValidObjectId(resolvedWorkerId, 'worker ID');
-      filter.workerId = new mongoose.Types.ObjectId(String(resolvedWorkerId));
-    } else if (isWorker(user)) {
-      filter.workerId = new mongoose.Types.ObjectId(userIdOf(user));
-    } else if (isClient(user)) {
-      // Clients only see submitted+ care notes (never drafts / restricted / confidential)
-      filter.status = { $in: [...access.CLIENT_VISIBLE_NOTE_STATUSES] };
-      filter.confidentialityLevel = { $in: [...access.CLIENT_VISIBLE_CONFIDENTIALITY] };
-    }
+    // Opt-in audits (clients rarely need Activity). Workers/admins default on for UI compat.
+    const wantAudits =
+      includeAuditLogs === true ||
+      includeAuditLogs === 'true' ||
+      (includeAuditLogs == null && (isWorker(user) || isAdmin(user)));
 
-    const [items, total] = await Promise.all([
-      populateNote(
+    const timesheetQuery = TimeSheet.findById(timesheetId)
+      .select('workerId clientId clientName ndisNumber clockIn clockOut status supportCategory')
+      .lean();
+
+    // Worker/client filters are known up front — run timesheet auth + notes in parallel (Atlas RTT).
+    // Admin without workerId needs the timesheet first to scope the worker.
+    let timesheet;
+    let rawItems;
+
+    if (isAdmin(user) && !workerId) {
+      timesheet = await timesheetQuery;
+      if (!timesheet) {
+        throw new AppError('Timesheet not found', 404, undefined, true, 'NOT_FOUND');
+      }
+      if (!access.canReadTimesheet(user, timesheet)) {
+        throw new AppError('Not authorized for this timesheet', 403, undefined, true, 'NOT_AUTHORIZED');
+      }
+      filter.workerId = new mongoose.Types.ObjectId(String(timesheet.workerId));
+      rawItems = await ProgressNote.find(filter)
+        .select(LIST_SELECT)
+        .sort({ createdAt: -1 })
+        .skip((numericPage - 1) * numericLimit)
+        .limit(numericLimit)
+        .lean();
+    } else {
+      if (isAdmin(user)) {
+        assertValidObjectId(workerId, 'worker ID');
+        filter.workerId = new mongoose.Types.ObjectId(String(workerId));
+      } else if (isWorker(user)) {
+        filter.workerId = new mongoose.Types.ObjectId(userIdOf(user));
+      } else if (isClient(user)) {
+        // Clients only see submitted+ care notes (never drafts / restricted / confidential)
+        filter.status = { $in: [...access.CLIENT_VISIBLE_NOTE_STATUSES] };
+        filter.confidentialityLevel = { $in: [...access.CLIENT_VISIBLE_CONFIDENTIALITY] };
+      }
+
+      // List UI does not use worker/createdBy names — skip populate (saves 1–2 Atlas round-trips).
+      [timesheet, rawItems] = await Promise.all([
+        timesheetQuery,
         ProgressNote.find(filter)
+          .select(LIST_SELECT)
           .sort({ createdAt: -1 })
           .skip((numericPage - 1) * numericLimit)
-          .limit(numericLimit),
-      ),
-      ProgressNote.countDocuments(filter),
-    ]);
+          .limit(numericLimit)
+          .lean(),
+      ]);
 
+      if (!timesheet) {
+        throw new AppError('Timesheet not found', 404, undefined, true, 'NOT_FOUND');
+      }
+      if (!access.canReadTimesheet(user, timesheet)) {
+        throw new AppError('Not authorized for this timesheet', 403, undefined, true, 'NOT_AUTHORIZED');
+      }
+    }
+
+    // Common case: one page with fewer than `limit` rows → total is items.length (skip count).
+    let total = rawItems.length;
+    if (numericPage > 1 || rawItems.length >= numericLimit) {
+      total = await ProgressNote.countDocuments(filter);
+    }
+
+    const items = rawItems.map(withListFlags);
     const ids = items.map((item) => item._id);
-    const auditLogs = ids.length
-      ? await AuditService.getProgressNotesAuditLogs(ids, { limit: 100 })
-      : { logs: [] };
+
+    let auditLogs = [];
+    if (wantAudits && ids.length) {
+      const auditData = await AuditService.getProgressNotesAuditLogs(ids, {
+        limit: 50,
+        skipCount: true,
+      });
+      auditLogs = auditData.logs;
+    }
 
     return {
       items,
       page: numericPage,
       limit: numericLimit,
       total,
-      totalPages: Math.ceil(total / numericLimit),
-      auditLogs: auditLogs.logs,
+      totalPages: Math.ceil(total / numericLimit) || 1,
+      auditLogs,
     };
   }
 
@@ -1149,6 +1225,102 @@ class ProgressNoteService {
       total,
       totalPages: Math.ceil(total / numericLimit) || 1,
     };
+  }
+
+  /**
+   * Admin queue: progress notes with at least one open correction request.
+   */
+  static async listOpenCorrectionRequests(user, { page = 1, limit = 20 } = {}) {
+    if (!isAdmin(user)) {
+      throw new AppError('Admin only', 403, undefined, true, 'NOT_AUTHORIZED');
+    }
+    const numericPage = Math.max(1, Number(page) || 1);
+    const numericLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    const filter = { 'correctionRequests.status': 'open' };
+    const [total, notes] = await Promise.all([
+      ProgressNote.countDocuments(filter),
+      ProgressNote.find(filter)
+        .sort({ updatedAt: -1 })
+        .skip((numericPage - 1) * numericLimit)
+        .limit(numericLimit)
+        .select(
+          'title status clientName workerId clientId timesheetId correctionRequests updatedAt createdAt',
+        )
+        .populate('workerId', 'firstName lastName email')
+        .lean(),
+    ]);
+
+    const items = notes.map((note) => {
+      const open = (note.correctionRequests || []).filter((c) => c.status === 'open');
+      return {
+        noteId: String(note._id),
+        title: note.title,
+        status: note.status,
+        clientName: note.clientName,
+        timesheetId: note.timesheetId ? String(note.timesheetId) : null,
+        worker: note.workerId,
+        openRequests: open,
+        deepLink: `/time-sheets?view=progress-notes&noteId=${note._id}`,
+        updatedAt: note.updatedAt,
+      };
+    });
+
+    return {
+      items,
+      total,
+      page: numericPage,
+      limit: numericLimit,
+      totalPages: Math.ceil(total / numericLimit) || 1,
+    };
+  }
+
+  /**
+   * Resolve or decline an open correction request (admin).
+   */
+  static async resolveCorrectionRequest(user, noteId, requestId, { decision, note: adminNote } = {}) {
+    if (!isAdmin(user)) {
+      throw new AppError('Admin only', 403, undefined, true, 'NOT_AUTHORIZED');
+    }
+    assertValidObjectId(noteId, 'progress note ID');
+    if (!['resolve', 'decline'].includes(decision)) {
+      throw new AppError("decision must be 'resolve' or 'decline'", 400, undefined, true, 'VALIDATION_FAILED');
+    }
+
+    const note = await ProgressNote.findById(noteId);
+    if (!note) {
+      throw new AppError('Progress note not found', 404, undefined, true, 'NOT_FOUND');
+    }
+
+    const reqEntry = (note.correctionRequests || []).id(requestId);
+    if (!reqEntry) {
+      throw new AppError('Correction request not found', 404, undefined, true, 'NOT_FOUND');
+    }
+    if (reqEntry.status !== 'open') {
+      throw new AppError('Correction request is not open', 400, undefined, true, 'VALIDATION_FAILED');
+    }
+
+    const actorId = userIdOf(user);
+    reqEntry.status = decision === 'resolve' ? 'resolved' : 'declined';
+    reqEntry.resolvedAt = new Date();
+    reqEntry.resolvedBy = actorId;
+    if (adminNote) reqEntry.resolutionNotes = String(adminNote).slice(0, 500);
+    note.updatedBy = actorId;
+
+    await withTransaction(async (session) => {
+      await note.save({ session });
+      await AuditService.logProgressNoteAction({
+        entityId: noteId,
+        action: 'updated',
+        createdBy: actorId,
+        subjectUserId: note.workerId,
+        description: `Correction request ${decision}d on progress note ${noteId}`,
+        changes: { correctionRequestId: String(requestId), decision },
+        session,
+        failClosed: true,
+      });
+    });
+
+    return populateNote(ProgressNote.findById(noteId));
   }
 
   /**

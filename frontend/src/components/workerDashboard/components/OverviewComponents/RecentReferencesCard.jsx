@@ -10,11 +10,24 @@ const RecentReferencesCard = ({ recentReferences = [], isLoading = false, stats 
   const openCount = (stats.pending || 0) + (stats.inProgress || 0);
 
   return (
-    <section aria-labelledby="overview-references-heading" className="min-w-0">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id="overview-references-heading" className="min-w-0 text-body-md font-semibold text-fg-primary">
-          References
-        </h2>
+    <section aria-labelledby="overview-references-heading" className="flex h-full min-w-0 flex-col">
+      <div className="flex min-h-11 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="overview-references-heading" className="text-body-md font-semibold text-fg-primary">
+            References
+          </h2>
+          <p className="mt-1 text-body-sm text-fg-secondary">
+            <span className="tabular-nums font-medium text-fg-primary">{stats.total || 0}</span>
+            {' '}total
+            {openCount > 0 ? (
+              <>
+                {' · '}
+                <span className="tabular-nums font-medium text-fg-warning">{openCount}</span>
+                {' '}open
+              </>
+            ) : null}
+          </p>
+        </div>
         <Button
           type="button"
           variant="link"
@@ -26,17 +39,6 @@ const RecentReferencesCard = ({ recentReferences = [], isLoading = false, stats 
           View all
         </Button>
       </div>
-      <p className="mt-1 text-body-sm text-fg-secondary">
-        <span className="tabular-nums font-medium text-fg-primary">{stats.total || 0}</span>
-        {' '}total
-        {openCount > 0 ? (
-          <>
-            {' · '}
-            <span className="tabular-nums font-medium text-fg-warning">{openCount}</span>
-            {' '}open
-          </>
-        ) : null}
-      </p>
 
       {isLoading ? (
         <div className="mt-4 grid gap-3">

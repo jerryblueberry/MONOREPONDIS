@@ -195,7 +195,10 @@ export const useOverview = () => {
       : 0);
 
   const completedSections = completenessDetail?.completedSections || {};
-  const needsOnboarding = Boolean(overviewData) && profileCompleteness < 100;
+  const onboardingComplete = Boolean(
+    overviewData?.onboardingComplete || profileCompleteness >= 100
+  );
+  const needsOnboarding = Boolean(overviewData) && !onboardingComplete;
   const nextOnboardingStep = completenessDetail?.nextStep ?? (needsOnboarding ? 1 : null);
 
   const verificationDetail = overviewData?.verificationStatus || {};
@@ -227,6 +230,7 @@ export const useOverview = () => {
     certStats,
     unverifiedCertifications: overviewData?.certifications?.unverified || [],
     expiringNext: overviewData?.certifications?.expiringNext || null,
+    expiringWithin30Days: overviewData?.certifications?.expiringWithin30Days || 0,
     referenceStats,
     recentReferences: overviewData?.references?.recent || [],
     timesheetStats,

@@ -30,14 +30,10 @@ const StatCard = ({
         {value}
       </dd>
       {meta ? (
-        <dd className="mt-1 max-w-[14rem] truncate text-body-sm text-fg-tertiary" title={meta}>
+        <dd className="mt-1 line-clamp-2 text-body-sm text-fg-tertiary" title={meta}>
           {meta}
         </dd>
-      ) : (
-        <dd className="mt-1 hidden text-body-sm sm:block sm:invisible" aria-hidden="true">
-          &nbsp;
-        </dd>
-      )}
+      ) : null}
     </>
   );
 
@@ -47,7 +43,7 @@ const StatCard = ({
         type="button"
         onClick={() => navigate(navigateTo)}
         aria-label={`Open ${title}`}
-        className="group min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
+        className="group min-h-11 min-w-0 cursor-pointer rounded-sm text-left focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]"
       >
         <dl>{body}</dl>
       </button>

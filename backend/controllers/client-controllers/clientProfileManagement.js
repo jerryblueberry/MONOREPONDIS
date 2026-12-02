@@ -454,10 +454,7 @@ exports.updatePreferences = async (req, res, next) => {
           notes: z.string().trim().optional(),
         }).optional(),
       }).optional(),
-      availability: z.array(z.object({
-        day: z.enum(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']),
-        timeSlots: z.array(z.enum(['morning', 'afternoon', 'evening'])),
-      })).optional(),
+      availability: preferencesSchemas.availabilitySchema,
       serviceDelivery: z.object({
         inPerson: z.boolean().optional(),
         remote: z.boolean().optional(),
@@ -693,12 +690,15 @@ exports.getCarePlan = async (req, res, next) => {
       });
     }
     
-    // Calculate remaining budget if both values exist
-    const carePlan = profile.carePlanSummary || null;
-    if (carePlan && carePlan.totalBudget !== undefined && carePlan.usedBudget !== undefined) {
-      carePlan.remainingBudget = carePlan.totalBudget - carePlan.usedBudget;
+    const carePlan = profile.carePlanSummary
+      ? { ...profile.carePlanSummary }
+      : null;
+
+    if (carePlan && carePlan.totalBudget !== undefined && carePlan.totalBudget !== null) {
+      const used = Number(carePlan.usedBudget) || 0;
+      carePlan.remainingBudget = Number(carePlan.totalBudget) - used;
     }
-    
+
     res.status(200).json({
       success: true,
       data: {

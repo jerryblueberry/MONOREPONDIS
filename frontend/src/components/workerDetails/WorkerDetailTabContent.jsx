@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { format } from 'date-fns';
-import { useNavigate } from 'react-router-dom';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import {
   Briefcase,
@@ -27,6 +26,10 @@ import {
   getStatusLabel,
   getStatusVariant,
 } from '../workerDashboard/components/WorkHistoryComponents/utils/workHistoryUtils';
+import {
+  ONBOARDING_UI_STEPS,
+  getOrderedOnboardingProgress,
+} from '../../utils/onboardingSteps';
 
 const biographyText = (value) => {
   if (!value || typeof value !== 'string') return '';
@@ -37,14 +40,14 @@ const biographyText = (value) => {
   return text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 };
 
-const PROFILE_STEPS = [
-  { key: 'basicInfo', label: 'Profile' },
-  { key: 'workHistory', label: 'Work History' },
-  { key: 'references', label: 'References' },
-  { key: 'availability', label: 'Availability' },
-  { key: 'certifications', label: 'Certifications' },
-  { key: 'healthInformation', label: 'Health Info' },
-];
+/** Same 5 UI steps as worker onboarding (Profile includes work history). */
+const PROFILE_UI_STEP_LABELS = {
+  1: 'Profile',
+  2: 'Availability',
+  3: 'References',
+  4: 'Certifications',
+  5: 'Health Info',
+};
 
 const yesNo = (value) => (
   <Badge variant={value ? 'success' : 'gray'} size="lg">{value ? 'Yes' : 'No'}</Badge>
@@ -68,14 +71,19 @@ const OverviewTab = ({ workerData }) => {
     100,
   );
   const completedSections = workerData.profileCompleteness?.completedSections || {};
-  const steps = PROFILE_STEPS.map((step, index) => ({
-    ...step,
-    number: index + 1,
-    completed: Boolean(completedSections[step.key]),
-  }));
-  const completedCount = steps.filter((step) => step.completed).length;
-  const currentStepNumber = steps.find((step) => !step.completed)?.number ?? null;
-  const trackInset = `${50 / PROFILE_STEPS.length}%`;
+  const orderedProgress = getOrderedOnboardingProgress(completedSections);
+  const steps = ONBOARDING_UI_STEPS.map((step) => {
+    const status = orderedProgress.statuses.find((entry) => entry.id === step.id);
+    return {
+      id: step.id,
+      label: PROFILE_UI_STEP_LABELS[step.id] || `Step ${step.id}`,
+      completed: Boolean(status?.progressDone),
+      isCurrent: Boolean(status?.isNext),
+    };
+  });
+  const completedCount = orderedProgress.consecutiveDone;
+  const totalSteps = ONBOARDING_UI_STEPS.length;
+  const trackInset = `${50 / totalSteps}%`;
   const skills = Array.isArray(workerData.skillTags) ? workerData.skillTags : [];
   const languages = Array.isArray(workerData.languages) ? workerData.languages : [];
   const bio = biographyText(workerData.biography);
@@ -89,9 +97,9 @@ const OverviewTab = ({ workerData }) => {
             <p className="mt-1 text-body-sm text-fg-secondary">
               <span className="tabular-nums">{completedCount}</span>
               {' of '}
-              <span className="tabular-nums">{PROFILE_STEPS.length}</span>
-              {' sections'}
-              {percentage >= 100 ? ' complete' : ''}
+              <span className="tabular-nums">{totalSteps}</span>
+              {' onboarding steps'}
+              {orderedProgress.isComplete ? ' complete' : ''}
             </p>
           </div>
           <p className="text-ui-lg font-semibold tabular-nums text-fg-brand">{percentage}%</p>
@@ -112,20 +120,19 @@ const OverviewTab = ({ workerData }) => {
           />
         </div>
 
-        <ol className="mt-4 flex gap-1 overflow-x-auto pb-1 md:grid md:grid-cols-5 md:gap-2 md:overflow-visible">
+        <ol className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
           {steps.map((step) => {
-            const isCurrent = currentStepNumber === step.number;
             const circle = step.completed
               ? 'bg-bg-success-solid text-fg-on-success'
-              : isCurrent
+              : step.isCurrent
                 ? 'bg-bg-brand-solid text-fg-on-brand'
                 : 'border border-border-strong bg-bg-elevated text-fg-secondary';
 
             return (
-              <li key={step.key} className="w-[6.75rem] shrink-0 md:w-auto md:min-w-0">
+              <li key={step.id} className="min-w-0">
                 <div
                   className="flex w-full flex-col items-center gap-2 px-1 py-1 text-center"
-                  aria-current={isCurrent ? 'step' : undefined}
+                  aria-current={step.isCurrent ? 'step' : undefined}
                 >
                   <span
                     className={`flex h-8 w-8 items-center justify-center rounded-full text-body-sm font-medium tabular-nums ${circle}`}
@@ -133,12 +140,12 @@ const OverviewTab = ({ workerData }) => {
                     {step.completed ? (
                       <Check className="h-4 w-4" aria-hidden="true" />
                     ) : (
-                      step.number
+                      step.id
                     )}
                   </span>
                   <span
                     className={`w-full text-body-sm ${
-                      isCurrent || step.completed
+                      step.isCurrent || step.completed
                         ? 'font-medium text-fg-primary'
                         : 'text-fg-secondary'
                     }`}
@@ -146,7 +153,7 @@ const OverviewTab = ({ workerData }) => {
                     {step.label}
                   </span>
                   <span className="sr-only">
-                    {step.completed ? 'Complete' : isCurrent ? 'In progress' : 'Pending'}
+                    {step.completed ? 'Complete' : step.isCurrent ? 'In progress' : 'Pending'}
                   </span>
                 </div>
               </li>
@@ -154,6 +161,59 @@ const OverviewTab = ({ workerData }) => {
           })}
         </ol>
       </section>
+
+      {(workerData.eligibility || workerData.eligibilitySummary) && (
+        <section aria-label="Eligibility dimensions">
+          <SectionTitle title="Eligibility dimensions" />
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <Badge
+              variant={
+                (workerData.eligibility?.eligible ?? workerData.eligibilitySummary?.eligible)
+                  ? 'success'
+                  : 'error'
+              }
+              size="lg"
+            >
+              {(workerData.eligibility?.eligible ?? workerData.eligibilitySummary?.eligible)
+                ? 'Eligible'
+                : 'Ineligible'}
+            </Badge>
+            <span className="text-body-sm text-fg-secondary">
+              Policy {workerData.eligibility?.policyVersion || workerData.eligibilitySummary?.policyVersion || 'v1-static'}
+            </span>
+          </div>
+          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              ['Account', workerData.eligibility?.dimensions?.account?.status || workerData.eligibilitySummary?.dimensions?.account?.status],
+              ['Onboarding', workerData.eligibility?.dimensions?.onboarding?.status || workerData.eligibilitySummary?.dimensions?.onboarding?.status],
+              ['Compliance', workerData.eligibility?.dimensions?.compliance?.overall || workerData.eligibilitySummary?.dimensions?.compliance?.overall],
+              ['Availability', workerData.eligibility?.dimensions?.availability?.status || workerData.eligibilitySummary?.dimensions?.availability?.status],
+              ['Matching', workerData.eligibility?.dimensions?.matching?.status || workerData.eligibilitySummary?.dimensions?.matching?.status],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-sm border border-border-default px-3 py-3">
+                <dt className="text-body-sm text-fg-secondary">{label}</dt>
+                <dd className="mt-1 text-body-md font-medium capitalize text-fg-primary">
+                  {value ? String(value).replace(/_/g, ' ') : '—'}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {(workerData.eligibility?.blockers || []).length > 0 ? (
+            <ul className="mt-3 list-disc space-y-1 pl-5 text-body-sm text-fg-error">
+              {workerData.eligibility.blockers.map((b) => (
+                <li key={b.code}>{b.reason || b.code}</li>
+              ))}
+            </ul>
+          ) : null}
+          {(workerData.eligibility?.warnings || []).length > 0 ? (
+            <ul className="mt-2 list-disc space-y-1 pl-5 text-body-sm text-fg-warning">
+              {workerData.eligibility.warnings.slice(0, 5).map((w) => (
+                <li key={`${w.code}-${w.reason}`}>{w.reason || w.code}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      )}
 
       <section>
         <SectionTitle title="Skills and languages" />
@@ -206,16 +266,19 @@ const OverviewTab = ({ workerData }) => {
   );
 };
 
-const CertificationsTab = ({
+const CertList = ({
+  title,
   certifications = [],
   formatDate,
   onSelectCertification,
   onSelectDocument,
+  emptyLabel,
+  nameOf,
 }) => (
   <div>
-    <SectionTitle title="Certifications" count={certifications.length} />
+    <SectionTitle title={title} count={certifications.length} />
     {certifications.length === 0 ? (
-      <EmptyRecord>No certifications on this profile.</EmptyRecord>
+      <EmptyRecord>{emptyLabel}</EmptyRecord>
     ) : (
       <ul className="divide-y divide-border-default border-t border-border-default">
         {certifications.map((cert, index) => {
@@ -259,9 +322,12 @@ const CertificationsTab = ({
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-body-md font-medium text-fg-primary">
-                      {cert.certificationType?.name || 'Certification'}
+                      {nameOf(cert)}
                     </p>
                     <StatusValue value={cert.verificationStatus} />
+                    {cert.lastOcrAt ? (
+                      <Badge size="lg" fill="subtle" variant="brand">OCR reviewed</Badge>
+                    ) : null}
                   </div>
                   {cert.certificationType?.description ? (
                     <p className="mt-1 max-w-2xl text-body-sm text-fg-secondary">
@@ -295,6 +361,72 @@ const CertificationsTab = ({
         })}
       </ul>
     )}
+  </div>
+);
+
+const CertificationsTab = ({
+  certifications = [],
+  otherCertifications = [],
+  documentTracking = [],
+  formatDate,
+  onSelectCertification,
+  onSelectDocument,
+}) => (
+  <div className="flex flex-col gap-8">
+    <CertList
+      title="Certifications"
+      certifications={certifications}
+      formatDate={formatDate}
+      onSelectCertification={(cert) => onSelectCertification({ ...cert, _bucket: 'certifications' })}
+      onSelectDocument={onSelectDocument}
+      emptyLabel="No certifications on this profile."
+      nameOf={(cert) => cert.certificationType?.name || 'Certification'}
+    />
+    <CertList
+      title="Other certifications"
+      certifications={otherCertifications}
+      formatDate={formatDate}
+      onSelectCertification={(cert) => onSelectCertification({ ...cert, _bucket: 'otherCertifications' })}
+      onSelectDocument={onSelectDocument}
+      emptyLabel="No other certifications on this profile."
+      nameOf={(cert) => cert.certificationTitle || cert.documentName || 'Other certification'}
+    />
+    <div>
+      <SectionTitle title="Document tracking" count={documentTracking.length} />
+      {documentTracking.length === 0 ? (
+        <EmptyRecord>No tracked upload documents for this worker.</EmptyRecord>
+      ) : (
+        <ul className="mt-2 divide-y divide-border-default border-t border-border-default">
+          {documentTracking.map((doc, index) => (
+            <li key={doc.documentUrl || doc.url || index} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="min-w-0">
+                <p className="text-body-md font-medium text-fg-primary">
+                  {doc.documentName || doc.fileName || 'Document'}
+                </p>
+                <p className="text-body-sm text-fg-secondary">
+                  {doc.documentType || '—'}
+                  {doc.uploadDate ? ` · ${formatDate(doc.uploadDate)}` : ''}
+                </p>
+              </div>
+              {doc.url || doc.documentUrl ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  className="cursor-pointer"
+                  onClick={() => onSelectDocument({
+                    doc: { ...doc, url: doc.url || doc.documentUrl },
+                    certificate: null,
+                  })}
+                >
+                  Preview
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   </div>
 );
 
@@ -438,8 +570,7 @@ const downloadCv = (url) => {
   }
 };
 
-const ProfessionalTab = ({ workerData, setSelectedDocument }) => {
-  const navigate = useNavigate();
+const ProfessionalTab = ({ workerData, setSelectedDocument, onManageReferences }) => {
   const [thumbFailed, setThumbFailed] = useState(false);
   const references = Array.isArray(workerData.references) ? workerData.references : [];
   const workHistory = Array.isArray(workerData.workHistory) ? workerData.workHistory : [];
@@ -665,11 +796,11 @@ const ProfessionalTab = ({ workerData, setSelectedDocument }) => {
                 {references.length}
               </Badge>
             ) : null}
-            {userId ? (
+            {userId && onManageReferences ? (
               <button
                 type="button"
                 aria-label="Manage professional references"
-                onClick={() => navigate(`/admin-reference/${userId}`)}
+                onClick={() => onManageReferences(userId)}
                 className={editControlClassName}
               >
                 Manage
@@ -739,15 +870,18 @@ const WorkerDetailTabContent = ({
   setSelectedDocument,
   renderAvailabilitySchedule,
   formatDate,
+  onManageReferences,
 }) => {
   if (!workerData) return null;
 
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       {activeTab === 0 ? <OverviewTab workerData={workerData} /> : null}
       {activeTab === 1 ? (
         <CertificationsTab
           certifications={workerData.certifications || []}
+          otherCertifications={workerData.otherCertifications || []}
+          documentTracking={workerData.documentTracking?.documents || []}
           formatDate={formatDate}
           onSelectCertification={setSelectedCertification}
           onSelectDocument={setSelectedDocument}
@@ -761,6 +895,7 @@ const WorkerDetailTabContent = ({
         <ProfessionalTab
           workerData={workerData}
           setSelectedDocument={setSelectedDocument}
+          onManageReferences={onManageReferences}
         />
       ) : null}
     </div>
@@ -774,6 +909,7 @@ WorkerDetailTabContent.propTypes = {
   setSelectedDocument: PropTypes.func.isRequired,
   renderAvailabilitySchedule: PropTypes.func.isRequired,
   formatDate: PropTypes.func.isRequired,
+  onManageReferences: PropTypes.func,
 };
 
 export default WorkerDetailTabContent;

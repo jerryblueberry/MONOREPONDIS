@@ -431,15 +431,17 @@ export const useCarePlan = () => {
       // Optimistically update cache
       queryClient.setQueryData(['clientProfile', 'carePlan'], (old) => {
         if (!old) return updates;
-        return {
+        const next = {
           ...old,
           ...updates,
-          // Handle date strings - convert to ISO strings if needed
           planStartDate: updates.planStartDate || old.planStartDate,
           planEndDate: updates.planEndDate || old.planEndDate,
-          // Merge goals array properly
           goals: updates.goals !== undefined ? updates.goals : old.goals,
         };
+        if (next.totalBudget != null) {
+          next.remainingBudget = Number(next.totalBudget) - Number(next.usedBudget || 0);
+        }
+        return next;
       });
       
       return { previous };

@@ -16,6 +16,15 @@ const { optionalDateSchema } = require('./sharedSchemas');
 /**
  * Single document schema
  */
+const optionalTrimmedString = z.preprocess(
+	(value) => {
+		if (value == null || value === '') return undefined;
+		const text = String(value).trim();
+		return text || undefined;
+	},
+	z.string().trim().max(200).optional(),
+);
+
 const documentSchema = z.object({
 	type: z.enum(DOCUMENT_TYPES, {
 		errorMap: () => ({ message: 'Invalid document type' }),
@@ -26,6 +35,11 @@ const documentSchema = z.object({
 	fileName: z.string().trim().optional(),
 	fileSize: z.number().int().positive().optional(),
 	mimeType: z.string().trim().optional(),
+	number: optionalTrimmedString,
+	issuer: optionalTrimmedString,
+	country: optionalTrimmedString,
+	holderName: optionalTrimmedString,
+	issuedAt: optionalDateSchema,
 	verified: z.boolean().optional(),
 	verifiedBy: z.string().optional(), // ObjectId as string
 	verifiedAt: optionalDateSchema,

@@ -41,10 +41,30 @@ export const isExpiringSoonDate = (expiryDate, today = new Date()) => {
 
 export const getComputedStatus = (cert, today = new Date()) => {
   if (!cert) return 'pending';
-  if (isExpiredCert(cert, today)) return 'expired';
+  const expiryAxis = String(cert?.expiryStatus || '').toUpperCase();
+  if (expiryAxis === 'EXPIRED' || isExpiredCert(cert, today)) return 'expired';
+  if (expiryAxis === 'EXPIRING_URGENT') return 'expiring urgent';
+  if (expiryAxis === 'EXPIRING_SOON') return 'expiring soon';
   const status = String(cert?.verificationStatus || '').toLowerCase();
   if (status === 'expiring soon') return 'expiring soon';
+  if (status === 'expired') return 'expired';
   return status || 'pending';
+};
+
+export const daysRemainingLabel = (cert) => {
+  if (cert?.daysRemaining == null && !cert?.expiryDate) return null;
+  let days = cert?.daysRemaining;
+  if (days == null && cert?.expiryDate) {
+    try {
+      days = Math.ceil((new Date(cert.expiryDate) - new Date()) / (1000 * 60 * 60 * 24));
+    } catch {
+      return null;
+    }
+  }
+  if (days == null) return null;
+  if (days < 0) return `${Math.abs(days)}d overdue`;
+  if (days === 0) return 'Expires today';
+  return `${days}d left`;
 };
 
 export const certStatusVariant = (status) => {
@@ -52,13 +72,14 @@ export const certStatusVariant = (status) => {
   if (key === 'verified') return 'success';
   if (key === 'pending') return 'warning';
   if (key === 'expired' || key === 'rejected') return 'error';
-  if (key === 'expiring soon') return 'warning';
+  if (key === 'expiring soon' || key === 'expiring urgent') return 'warning';
   return 'gray';
 };
 
 export const certStatusLabel = (status) => {
   const key = String(status || '').toLowerCase();
   if (key === 'expiring soon') return 'Expiring soon';
+  if (key === 'expiring urgent') return 'Urgent';
   if (!key) return 'Pending';
   return key.charAt(0).toUpperCase() + key.slice(1);
 };

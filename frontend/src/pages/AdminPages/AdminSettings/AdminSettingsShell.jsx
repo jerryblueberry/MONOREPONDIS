@@ -1,12 +1,14 @@
 import { useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Settings, ShieldCheck } from 'lucide-react';
+import { FileText, Scale, Settings, ShieldCheck } from 'lucide-react';
 import AdminPage from '../../../components/admin/AdminPage';
 import AdminBreadcrumb from '../../../components/admin/AdminBreadcrumb';
 import { cn } from '../../../lib/cn';
 
 const NAV = [
   { id: 'general', label: 'General', path: '/admin/settings/general', Icon: Settings },
+  { id: 'platform', label: 'Platform', path: '/admin/settings/platform', Icon: Scale },
+  { id: 'consent', label: 'Consent versions', path: '/admin/settings/consent', Icon: FileText },
   { id: 'security', label: 'Security', path: '/admin/settings/security', Icon: ShieldCheck },
 ];
 
@@ -39,7 +41,7 @@ const AdminSettingsShell = ({ title, description, children }) => {
 
       <nav
         aria-label="Admin settings sections"
-        className="flex gap-0 overflow-x-auto border-y border-border-default"
+        className="sticky top-0 z-10 -mx-4 flex flex-wrap gap-0 border-y border-border-default bg-bg-secondary px-4"
       >
         {NAV.map(({ id, label, path, Icon }) => {
           const selected = location.pathname === path;
@@ -49,7 +51,7 @@ const AdminSettingsShell = ({ title, description, children }) => {
               type="button"
               onClick={() => navigate(path)}
               className={cn(
-                '-mb-px inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 border-b-2 px-4 text-body-sm focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]',
+                '-mb-px inline-flex h-12 shrink-0 cursor-pointer items-center gap-2 border-b-2 px-4 text-body-sm focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)]',
                 selected
                   ? 'border-border-brand font-medium text-fg-brand'
                   : 'border-transparent text-fg-secondary hover:border-border-strong hover:text-fg-primary',

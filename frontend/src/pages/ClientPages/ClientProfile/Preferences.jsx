@@ -23,8 +23,11 @@ import RichTextField from '../../../components/ui/rich-text/RichTextField';
 import { useClientProfile, usePreferences } from '../../../stores/useClientProfileStore';
 import {
   DAYS,
+  DAY_LABELS,
+  DAY_SHORT_LABELS,
   DIETARY_RESTRICTION_LABELS,
   DIETARY_RESTRICTIONS,
+  normalizeAvailability,
   PREFERRED_AGE_GROUP,
   PREFERRED_AGE_GROUP_LABELS,
   PREFERRED_WORKER_GENDER,
@@ -32,10 +35,15 @@ import {
   SUPPORT_CATEGORIES,
   SUPPORT_CATEGORY_LABELS,
   TIME_SLOTS,
+  TIME_SLOT_HINTS,
+  TIME_SLOT_LABELS,
+  WEEKDAYS,
+  WEEKEND_DAYS,
 } from '../../../components/ClientComponents/ClientOnboarding/constants';
+import { cn } from '../../../lib/cn';
 
 const NOTES_MAX = 800;
-const NOTES_EDITOR = '[&_.ql-editor]:min-h-24';
+const NOTES_EDITOR = '[&_.ql-editor]:min-h-48';
 const SESSION_DURATIONS = [15, 30, 45, 60, 90, 120];
 
 const preferencesSchema = z.object({
@@ -95,8 +103,9 @@ const preferencesSchema = z.object({
   specialRequirements: z.string().optional(),
 });
 
-const dayLabel = (day) => day.charAt(0).toUpperCase() + day.slice(1);
-const slotLabel = (slot) => slot.charAt(0).toUpperCase() + slot.slice(1);
+const dayLabel = (day) => DAY_LABELS[day] || day;
+const dayShort = (day) => DAY_SHORT_LABELS[day] || day;
+const slotLabel = (slot) => TIME_SLOT_LABELS[slot] || slot;
 
 const parseAllergyList = (value) => {
   if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
@@ -261,7 +270,7 @@ const Preferences = () => {
           notes: preferences?.culturalPreferences?.lifestyleNotes?.notes || '',
         },
       },
-      availability: preferences?.availability || [],
+      availability: normalizeAvailability(preferences?.availability || []),
       serviceDelivery: {
         inPerson: preferences?.serviceDelivery?.inPerson ?? true,
         remote: preferences?.serviceDelivery?.remote ?? false,
@@ -335,38 +344,79 @@ const Preferences = () => {
     [setValue],
   );
 
+  const writeAvailability = useCallback(
+    (next) => {
+      setValue('availability', normalizeAvailability(next), { shouldDirty: true });
+    },
+    [setValue],
+  );
+
   const toggleAvailability = useCallback(
     (day, timeSlot) => {
       const current = availability;
       const dayIndex = current.findIndex((entry) => entry.day === day);
       if (dayIndex === -1) {
-        setValue('availability', [...current, { day, timeSlots: [timeSlot] }], {
-          shouldDirty: true,
-        });
+        writeAvailability([...current, { day, timeSlots: [timeSlot] }]);
         return;
       }
       const dayData = current[dayIndex];
       const hasSlot = dayData.timeSlots.includes(timeSlot);
       if (hasSlot) {
-        const timeSlots = dayData.timeSlots.filter((slot) => slot !== timeSlot);
-        if (!timeSlots.length) {
-          setValue(
-            'availability',
-            current.filter((entry) => entry.day !== day),
-            { shouldDirty: true },
-          );
-        } else {
-          const updated = [...current];
-          updated[dayIndex] = { ...dayData, timeSlots };
-          setValue('availability', updated, { shouldDirty: true });
-        }
+        writeAvailability(
+          current
+            .map((entry) =>
+              entry.day === day
+                ? { ...entry, timeSlots: entry.timeSlots.filter((slot) => slot !== timeSlot) }
+                : entry,
+            )
+            .filter((entry) => entry.timeSlots.length > 0),
+        );
       } else {
-        const updated = [...current];
-        updated[dayIndex] = { ...dayData, timeSlots: [...dayData.timeSlots, timeSlot] };
-        setValue('availability', updated, { shouldDirty: true });
+        writeAvailability(
+          current.map((entry) =>
+            entry.day === day
+              ? { ...entry, timeSlots: [...entry.timeSlots, timeSlot] }
+              : entry,
+          ),
+        );
       }
     },
-    [availability, setValue],
+    [availability, writeAvailability],
+  );
+
+  const toggleDayAllSlots = useCallback(
+    (day) => {
+      const existing = availability.find((entry) => entry.day === day);
+      const allOn = existing && TIME_SLOTS.every((slot) => existing.timeSlots.includes(slot));
+      if (allOn) {
+        writeAvailability(availability.filter((entry) => entry.day !== day));
+        return;
+      }
+      writeAvailability([
+        ...availability.filter((entry) => entry.day !== day),
+        { day, timeSlots: [...TIME_SLOTS] },
+      ]);
+    },
+    [availability, writeAvailability],
+  );
+
+  const applyAvailabilityPreset = useCallback(
+    (preset) => {
+      if (preset === 'clear') {
+        writeAvailability([]);
+        return;
+      }
+      if (preset === 'weekdays') {
+        writeAvailability(
+          WEEKDAYS.map((day) => ({ day, timeSlots: ['morning', 'afternoon'] })),
+        );
+        return;
+      }
+      if (preset === 'weekends') {
+        writeAvailability(WEEKEND_DAYS.map((day) => ({ day, timeSlots: [...TIME_SLOTS] })));
+      }
+    },
+    [writeAvailability],
   );
 
   const focusFirstError = useCallback(
@@ -397,27 +447,27 @@ const Preferences = () => {
 
   const onSubmit = (values) => {
     const allergyList = values.culturalPreferences?.dietaryRequirements?.allergyDetails || [];
-    update(
-      {
-        ...values,
-        culturalPreferences: {
-          ...values.culturalPreferences,
-          dietaryRequirements: {
-            ...values.culturalPreferences?.dietaryRequirements,
-            allergyDetails: allergyList.length ? allergyList.join(', ') : '',
-          },
-        },
-        serviceDelivery: {
-          ...values.serviceDelivery,
-          preferredStartDate: values.serviceDelivery?.preferredStartDate
-            ? new Date(values.serviceDelivery.preferredStartDate).toISOString()
-            : undefined,
+    const nextAvailability = normalizeAvailability(values.availability || []);
+    const payload = {
+      ...values,
+      availability: nextAvailability,
+      culturalPreferences: {
+        ...values.culturalPreferences,
+        dietaryRequirements: {
+          ...values.culturalPreferences?.dietaryRequirements,
+          allergyDetails: allergyList.length ? allergyList.join(', ') : '',
         },
       },
-      {
-        onSuccess: () => reset(values),
+      serviceDelivery: {
+        ...values.serviceDelivery,
+        preferredStartDate: values.serviceDelivery?.preferredStartDate
+          ? new Date(values.serviceDelivery.preferredStartDate).toISOString()
+          : undefined,
       },
-    );
+    };
+    update(payload, {
+      onSuccess: () => reset({ ...values, availability: nextAvailability }),
+    });
   };
 
   const clearDraftInputs = () => {
@@ -840,73 +890,175 @@ const Preferences = () => {
 
           <SettingsCard
             title="Availability"
-            description="Optional weekly windows when support usually works best."
+            description="Tap slots that usually work. Multiple times per day are fine."
           >
-            <div className="grid gap-3 py-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {DAYS.map((day) => {
-                const daySlots = availability.find((entry) => entry.day === day)?.timeSlots || [];
-                return (
-                  <div
-                    key={day}
-                    className="rounded-sm border border-border-default bg-bg-secondary p-3"
-                  >
-                    <p className="mb-2 text-body-sm font-medium text-fg-primary">{dayLabel(day)}</p>
-                    <div className="flex flex-col gap-1.5">
-                      {TIME_SLOTS.map((slot) => (
-                        <Checkbox
-                          key={slot}
-                          size="md"
-                          checked={daySlots.includes(slot)}
-                          onCheckedChange={() => toggleAvailability(day, slot)}
-                          label={slotLabel(slot)}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-2 py-4">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isUpdating}
+                onClick={() => applyAvailabilityPreset('weekdays')}
+              >
+                Weekdays
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isUpdating}
+                onClick={() => applyAvailabilityPreset('weekends')}
+              >
+                Weekends
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isUpdating || availability.length === 0}
+                onClick={() => applyAvailabilityPreset('clear')}
+              >
+                Clear
+              </Button>
+              <p className="text-body-sm text-fg-secondary sm:ml-auto">
+                {availability.length
+                  ? `${availability.reduce((n, e) => n + e.timeSlots.length, 0)} windows selected`
+                  : 'No windows selected yet'}
+              </p>
             </div>
+
+            <div
+              role="grid"
+              aria-label="Weekly availability"
+              className="overflow-x-auto border-y border-border-default"
+            >
+              <div
+                role="row"
+                className="grid min-w-[28rem] grid-cols-[5.5rem_repeat(3,minmax(0,1fr))] gap-2 border-b border-border-default py-3"
+              >
+                <div role="columnheader" className="text-body-sm font-medium text-fg-tertiary">
+                  Day
+                </div>
+                {TIME_SLOTS.map((slot) => (
+                  <div
+                    key={slot}
+                    role="columnheader"
+                    className="text-center text-body-sm font-medium text-fg-primary"
+                  >
+                    {slotLabel(slot)}
+                    <span className="mt-0.5 block font-normal text-fg-tertiary">
+                      {TIME_SLOT_HINTS[slot]}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="divide-y divide-border-default">
+                {DAYS.map((day) => {
+                  const daySlots =
+                    availability.find((entry) => entry.day === day)?.timeSlots || [];
+                  const allOn = TIME_SLOTS.every((slot) => daySlots.includes(slot));
+                  return (
+                    <div
+                      key={day}
+                      role="row"
+                      className="grid min-w-[28rem] grid-cols-[5.5rem_repeat(3,minmax(0,1fr))] items-center gap-2 py-2.5"
+                    >
+                      <div role="rowheader" className="min-w-0">
+                        <button
+                          type="button"
+                          disabled={isUpdating}
+                          onClick={() => toggleDayAllSlots(day)}
+                          aria-pressed={allOn}
+                          title={`Toggle all slots on ${dayLabel(day)}`}
+                          className={cn(
+                            'rounded-sm px-1.5 py-1 text-left text-body-sm font-medium transition-colors focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:opacity-50',
+                            allOn
+                              ? 'text-fg-brand'
+                              : 'text-fg-primary hover:text-fg-brand',
+                          )}
+                        >
+                          <span className="sm:hidden">{dayShort(day)}</span>
+                          <span className="hidden sm:inline">{dayLabel(day)}</span>
+                        </button>
+                      </div>
+                      {TIME_SLOTS.map((slot) => {
+                        const on = daySlots.includes(slot);
+                        return (
+                          <div key={slot} role="gridcell" className="flex justify-center">
+                            <button
+                              type="button"
+                              disabled={isUpdating}
+                              aria-pressed={on}
+                              aria-label={`${dayLabel(day)} ${slotLabel(slot)}`}
+                              onClick={() => toggleAvailability(day, slot)}
+                              className={cn(
+                                'h-10 w-full max-w-[7.5rem] rounded-sm border text-body-sm font-medium transition-colors focus-visible:outline-none focus-visible:shadow-[var(--shadow-glow-focus)] disabled:cursor-not-allowed disabled:opacity-50',
+                                on
+                                  ? 'border-border-brand bg-bg-brand-solid text-fg-on-brand'
+                                  : 'border-border-default bg-bg-secondary text-fg-secondary hover:border-border-strong hover:bg-bg-primary hover:text-fg-primary',
+                              )}
+                            >
+                              {on ? 'Selected' : 'Add'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             {availability.length > 0 ? (
-              <div className="flex flex-wrap gap-2 border-t border-border-default py-4">
+              <div className="flex flex-wrap gap-2 py-4">
                 {availability.map((entry) => (
                   <Badge key={entry.day} variant="brand" size="lg" fill="outline">
-                    {dayLabel(entry.day)} · {entry.timeSlots.map(slotLabel).join(', ')}
+                    {dayShort(entry.day)} · {entry.timeSlots.map(slotLabel).join(', ')}
                   </Badge>
                 ))}
               </div>
-            ) : null}
+            ) : (
+              <p className="py-4 text-body-sm text-fg-secondary">
+                Optional — leave blank if timing is flexible.
+              </p>
+            )}
           </SettingsCard>
 
           <SettingsCard title="Service delivery" description="How sessions should usually run.">
-            <div className="grid gap-x-6 sm:grid-cols-2">
-              <Controller
-                name="serviceDelivery.inPerson"
-                control={control}
-                render={({ field }) => (
-                  <SettingsToggle
-                    id="delivery-in-person"
-                    label="In person"
-                    description="Face-to-face support at an agreed location."
-                    checked={Boolean(field.value)}
-                    onChange={field.onChange}
-                    disabled={isUpdating}
-                  />
-                )}
-              />
-              <Controller
-                name="serviceDelivery.remote"
-                control={control}
-                render={({ field }) => (
-                  <SettingsToggle
-                    id="delivery-remote"
-                    label="Remote"
-                    description="Phone or video sessions when suitable."
-                    checked={Boolean(field.value)}
-                    onChange={field.onChange}
-                    disabled={isUpdating}
-                  />
-                )}
-              />
+            <div className="grid sm:grid-cols-2 sm:divide-x sm:divide-border-default">
+              <div className="sm:pr-6">
+                <Controller
+                  name="serviceDelivery.inPerson"
+                  control={control}
+                  render={({ field }) => (
+                    <SettingsToggle
+                      id="delivery-in-person"
+                      label="In person"
+                      description="Face-to-face support at an agreed location."
+                      checked={Boolean(field.value)}
+                      onChange={field.onChange}
+                      disabled={isUpdating}
+                    />
+                  )}
+                />
+              </div>
+              <div className="border-t border-border-default pt-4 sm:border-t-0 sm:pt-0 sm:pl-6">
+                <Controller
+                  name="serviceDelivery.remote"
+                  control={control}
+                  render={({ field }) => (
+                    <SettingsToggle
+                      id="delivery-remote"
+                      label="Remote"
+                      description="Phone or video sessions when suitable."
+                      checked={Boolean(field.value)}
+                      onChange={field.onChange}
+                      disabled={isUpdating}
+                    />
+                  )}
+                />
+              </div>
             </div>
             <div className="grid items-end gap-x-6 gap-y-4 py-4 sm:grid-cols-2">
               <Controller

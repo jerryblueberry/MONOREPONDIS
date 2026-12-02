@@ -6,6 +6,7 @@ const PublicRoute = ({ children }) => {
   const { isAuthenticated, loading, user } = useAuth();
   const location = useLocation();
 
+  // Only block on session bootstrap — not sign-in `busy` (that used to replace the form forever).
   if (loading) {
     return (
       <LoadingSpinner

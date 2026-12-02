@@ -3,7 +3,7 @@ import WorkerNavbar from '../Navbar/WorkerNavbar';
 import AdminSidebar from '../adminSidebar/AdminSidebar';
 import { cn } from '../../lib/cn';
 
-const AdminPage = ({ children, mainClassName }) => {
+const AdminPage = ({ children, mainClassName, contentClassName }) => {
   const navigate = useNavigate();
 
   return (
@@ -17,7 +17,9 @@ const AdminPage = ({ children, mainClassName }) => {
             mainClassName
           )}
         >
-          <div className="flex w-full flex-col gap-6">{children}</div>
+          <div className={cn('flex min-h-0 w-full flex-1 flex-col gap-6', contentClassName)}>
+            {children}
+          </div>
         </main>
       </div>
     </>

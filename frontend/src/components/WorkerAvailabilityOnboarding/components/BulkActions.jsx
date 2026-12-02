@@ -57,22 +57,23 @@ const BulkActions = ({ customTimeSlots, onBulkAction, disabled }) => {
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-1 gap-2 min-[520px]:grid-cols-3">
         <Button
           type="button"
           variant="secondary"
           size="md"
-          className="cursor-pointer"
+          className="w-full cursor-pointer"
           disabled={disabled || !slotStats.hasMondaySlots}
           onClick={handleCopyMondayToWeekdays}
         >
-          Copy Mon to weekdays
+          <span className="min-[520px]:hidden">Copy Mon</span>
+          <span className="hidden min-[520px]:inline">Copy Mon to weekdays</span>
         </Button>
         <Button
           type="button"
           variant="secondary"
           size="md"
-          className="cursor-pointer"
+          className="w-full cursor-pointer"
           disabled={disabled || !slotStats.hasWeekendSlots}
           onClick={handleClearWeekends}
         >
@@ -83,7 +84,7 @@ const BulkActions = ({ customTimeSlots, onBulkAction, disabled }) => {
           variant="secondary"
           size="md"
           destructive
-          className="cursor-pointer"
+          className="w-full cursor-pointer"
           disabled={disabled}
           onClick={() => setConfirmOpen(true)}
         >

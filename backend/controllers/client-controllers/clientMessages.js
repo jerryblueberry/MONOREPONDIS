@@ -25,7 +25,23 @@ const assertParticipant = (conversation, userId) => {
   }
 };
 
+/** Product decision: no direct client↔worker chat until admin-mediated inbox ships. */
+const assertDirectChatEnabled = () => {
+  const enabled = String(process.env.DIRECT_CLIENT_WORKER_CHAT_ENABLED || '').toLowerCase() === 'true';
+  if (!enabled) {
+    throw new AppError(
+      'Direct messaging between clients and workers is not available yet.',
+      403,
+      undefined,
+      true,
+      'FEATURE_DISABLED',
+    );
+  }
+};
+
 exports.listConversations = asyncHandler(async (req, res) => {
+  assertDirectChatEnabled();
+
   const userId = req.user._id;
   const role = req.user.role;
   const filter =
@@ -44,6 +60,8 @@ exports.listConversations = asyncHandler(async (req, res) => {
 });
 
 exports.createConversation = asyncHandler(async (req, res) => {
+  assertDirectChatEnabled();
+
   if (req.user.role !== 'client') {
     throw new AppError('Only clients can start workforce conversations', 403);
   }
@@ -86,6 +104,8 @@ exports.createConversation = asyncHandler(async (req, res) => {
 });
 
 exports.listMessages = asyncHandler(async (req, res) => {
+  assertDirectChatEnabled();
+
   const conversation = await ClientConversation.findById(req.params.id);
   if (!conversation) throw new AppError('Conversation not found', 404);
   assertParticipant(conversation, req.user._id);
@@ -101,6 +121,8 @@ exports.listMessages = asyncHandler(async (req, res) => {
 });
 
 exports.sendMessage = asyncHandler(async (req, res) => {
+  assertDirectChatEnabled();
+
   const body = String(req.body.body || '').trim();
   if (!body) throw new AppError('Message body is required', 400);
 

@@ -3,7 +3,7 @@ import PropTypes from 'prop-types';
 import { daysOfWeek } from '../../../utils/constants';
 import { DAY_SHORT, formatTime, calculateDuration, wouldOverlap } from '../utils/timeSlotUtils';
 import TimerPicker from './TimerPicker';
-import { FormDialog } from '../../ui/dialog/FormDialog';
+import { FormDrawer } from '../../ui/dialog';
 import { Button } from '../../ui/button/button';
 import { Checkbox } from '../../ui/checkbox/checkbox';
 
@@ -15,6 +15,10 @@ const dayClass = (selected) => [
     : 'border border-border-default bg-bg-primary text-fg-primary hover:border-border-strong hover:bg-bg-secondary-hover',
 ].join(' ');
 
+/**
+ * Add / edit availability slot — FormDrawer (full-screen mobile, right panel from sm+).
+ * Same shell as time-off / cert editors for design consistency.
+ */
 const TimeSlotDialog = ({
   open,
   onClose,
@@ -31,22 +35,21 @@ const TimeSlotDialog = ({
   const [applyToMultipleDays, setApplyToMultipleDays] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      if (initialData) {
-        setSelectedDay(initialData.dayOfWeek);
-        setStartTime(initialData.startTime);
-        setEndTime(initialData.endTime);
-        setApplyToMultipleDays(false);
-        setSelectedDays([]);
-      } else {
-        setSelectedDay(daysOfWeek[0]);
-        setStartTime('09:00');
-        setEndTime('17:00');
-        setApplyToMultipleDays(false);
-        setSelectedDays([]);
-      }
-      setErrors({});
+    if (!open) return;
+    if (initialData) {
+      setSelectedDay(initialData.dayOfWeek);
+      setStartTime(initialData.startTime);
+      setEndTime(initialData.endTime);
+      setApplyToMultipleDays(false);
+      setSelectedDays([]);
+    } else {
+      setSelectedDay(daysOfWeek[0]);
+      setStartTime('09:00');
+      setEndTime('17:00');
+      setApplyToMultipleDays(false);
+      setSelectedDays([]);
     }
+    setErrors({});
   }, [initialData, open]);
 
   const duration = calculateDuration(startTime, endTime);
@@ -85,6 +88,10 @@ const TimeSlotDialog = ({
       return [...prev, day];
     });
   }, []);
+
+  const handleClose = () => {
+    onClose();
+  };
 
   const handleSave = useCallback(() => {
     if (editingIndex !== null && editingIndex !== undefined) {
@@ -140,25 +147,40 @@ const TimeSlotDialog = ({
     : 'Choose an end time after the start time';
 
   return (
-    <FormDialog
+    <FormDrawer
       open={open}
-      onOpenChange={(next) => { if (!next) onClose(); }}
-      onClose={onClose}
-      size="wide"
+      onOpenChange={(next) => {
+        if (!next) handleClose();
+      }}
+      onClose={handleClose}
+      size="default"
       title={initialData ? 'Edit time slot' : 'Add time slot'}
       description="Choose a day and the hours you can work."
       footer={(
-        <>
-          <p className="text-body-sm text-fg-secondary sm:mr-auto">{summary}</p>
-          <div className="grid grid-cols-2 gap-3 sm:flex sm:shrink-0">
-            <Button type="button" variant="secondary" size="lg" className="w-full cursor-pointer sm:w-auto" onClick={onClose}>
+        <div className="flex w-full flex-col gap-3">
+          <p className="text-body-sm text-fg-secondary">{summary}</p>
+          <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              className="w-full cursor-pointer sm:w-auto"
+              onClick={handleClose}
+            >
               Cancel
             </Button>
-            <Button type="button" variant="primary" size="lg" className="w-full cursor-pointer sm:w-auto" onClick={handleSave} disabled={!duration}>
+            <Button
+              type="button"
+              variant="primary"
+              size="lg"
+              className="w-full cursor-pointer sm:w-auto"
+              onClick={handleSave}
+              disabled={!duration}
+            >
               {initialData ? 'Update slot' : 'Add slot'}
             </Button>
           </div>
-        </>
+        </div>
       )}
     >
       <div className="flex flex-col gap-6">
@@ -183,8 +205,8 @@ const TimeSlotDialog = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-6 border-t border-border-default pt-6 md:grid-cols-2 md:gap-0">
-          <div className="min-w-0 md:pr-6">
+        <div className="flex flex-col gap-6 border-t border-border-default pt-6">
+          <div className="min-w-0">
             <TimerPicker
               label="Start time"
               value={startTime}
@@ -211,7 +233,7 @@ const TimeSlotDialog = ({
             />
             {errors.startTime ? <p className="mt-2 text-body-sm text-fg-error">{errors.startTime}</p> : null}
           </div>
-          <div className="min-w-0 border-t border-border-default pt-6 md:border-l md:border-t-0 md:pl-6 md:pt-0">
+          <div className="min-w-0">
             <TimerPicker
               label="End time"
               value={endTime || '17:00'}
@@ -294,7 +316,7 @@ const TimeSlotDialog = ({
           </div>
         ) : null}
       </div>
-    </FormDialog>
+    </FormDrawer>
   );
 };
 

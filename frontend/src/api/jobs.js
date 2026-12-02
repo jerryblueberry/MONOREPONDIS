@@ -39,3 +39,18 @@ export async function applyToJob(jobId) {
   const { data } = await api.post(`/jobs/${jobId}/apply`);
   return data;
 }
+
+export async function withdrawJobApplication(jobId) {
+  const { data } = await api.delete(`/jobs/${jobId}/apply`);
+  return data;
+}
+
+export async function listJobApplicants(jobId) {
+  const { data } = await api.get(`/jobs/${jobId}/applicants`);
+  return data;
+}
+
+export async function updateJobApplicant(jobId, workerUserId, payload) {
+  const { data } = await api.patch(`/jobs/${jobId}/applicants/${workerUserId}`, payload);
+  return data;
+}

@@ -19,7 +19,7 @@ import LocationTravelSection from './components/LocationTravelSection';
 import HolidayDialog from './components/HolidayDialog';
 import FormActions from './components/FormActions';
 import { Badge } from '../ui/badge/badge';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown } from 'lucide-react';
 import { StatusBanner } from '../ClientComponents/ClientSettings/SettingsPrimitives';
 import { Button } from '../ui/button/button';
 
@@ -202,6 +202,7 @@ const AvailabilityForm = ({
   const [validationState, setValidationState] = useState({});
   const [hydrated, setHydrated] = useState(false);
   const [locationOpen, setLocationOpen] = useState(true);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
 
   // Sync once when needed, then lock the dirty baseline (same idea as step 2).
   useEffect(() => {
@@ -302,8 +303,15 @@ const AvailabilityForm = ({
     return newErrors;
   }, [availability]);
 
+  // Keep banner / field errors in sync after Continue — hide as soon as fields are valid.
+  useEffect(() => {
+    if (!submitAttempted) return;
+    setErrors(validateForm());
+  }, [submitAttempted, validateForm]);
+
   const handleSubmit = useCallback((e) => {
     e.preventDefault();
+    setSubmitAttempted(true);
     setTouched({ timeSlots: true, suburb: true, travelDistance: true });
     const formErrors = validateForm();
     setErrors(formErrors);
@@ -374,7 +382,6 @@ const AvailabilityForm = ({
   const handleAddSlot = useCallback((slot) => {
     addCustomTimeSlot(slot);
     setTouched((prev) => ({ ...prev, timeSlots: true }));
-    setErrors((prev) => ({ ...prev, timeSlots: null }));
   }, [addCustomTimeSlot]);
 
   const handleEditSlot = useCallback((index, slot) => {
@@ -382,27 +389,21 @@ const AvailabilityForm = ({
     updatedSlots[index] = slot;
     updateAvailability({ customTimeSlots: updatedSlots });
     setTouched((prev) => ({ ...prev, timeSlots: true }));
-    setErrors((prev) => ({ ...prev, timeSlots: null }));
   }, [availability.customTimeSlots, updateAvailability]);
 
   const handleRemoveSlot = useCallback((index) => {
     removeCustomTimeSlot(index);
     setTouched((prev) => ({ ...prev, timeSlots: true }));
-    if (availability.customTimeSlots?.length <= 1) {
-      setErrors((prev) => ({ ...prev, timeSlots: 'Please add at least one time slot' }));
-    }
-  }, [removeCustomTimeSlot, availability.customTimeSlots]);
+  }, [removeCustomTimeSlot]);
 
   const handleSuburbChange = useCallback((val) => {
     updateAvailability({ suburb: val });
     setTouched((prev) => ({ ...prev, suburb: true }));
-    setErrors((prev) => ({ ...prev, suburb: null }));
   }, [updateAvailability]);
 
   const handleTravelDistanceChange = useCallback((val) => {
     updateAvailability({ kmWillingToTravel: val });
     setTouched((prev) => ({ ...prev, travelDistance: true }));
-    setErrors((prev) => ({ ...prev, travelDistance: null }));
   }, [updateAvailability]);
 
   if (isOnboardingLoading || !hydrated) {
@@ -449,13 +450,22 @@ const AvailabilityForm = ({
           <p className="text-body-sm text-fg-secondary" role="status">Saving your availability…</p>
         ) : null}
 
-        {Object.keys(errors).length > 0 && (touched.timeSlots || touched.suburb) ? (
-          <div
-            id="availability-error-summary"
-            className="rounded-sm border border-border-error bg-bg-error-subtle px-4 py-3 text-body-sm text-fg-error"
-            role="alert"
-          >
-            Complete working hours and location before continuing.
+        {submitAttempted && Object.keys(errors).length > 0 ? (
+          <div id="availability-error-summary">
+            <StatusBanner variant="warning" title="A few details are still needed">
+              {(() => {
+                const labels = Object.keys(errors).map((field) => {
+                  if (field === 'timeSlots') return 'working hours';
+                  if (field === 'suburb') return 'suburb';
+                  if (field === 'travelDistance') return 'travel radius';
+                  return field;
+                });
+                const list = labels.length <= 2
+                  ? labels.join(' and ')
+                  : `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`;
+                return `Add ${list} to continue. This notice clears once they are complete.`;
+              })()}
+            </StatusBanner>
           </div>
         ) : null}
 
@@ -616,17 +626,31 @@ const AvailabilityForm = ({
           showSubmitTrailingIcon={false}
         />
       ) : (
-        <div className="mt-auto flex flex-col gap-3 border-t border-border-strong pt-6 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-body-sm text-fg-secondary">
-            Add at least one slot and your suburb to continue.
-          </p>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button type="button" variant="secondary" size="lg" onClick={handleBack} disabled={isPending}>
-              Back
-            </Button>
-            <Button type="submit" variant="primary" size="lg" loading={isPending}>
-              Continue to references
-              <ArrowRight className="size-4" aria-hidden="true" />
+        <div className="mt-auto flex flex-col-reverse gap-3 border-t border-border-strong pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <Button
+            type="button"
+            variant="secondary"
+            size="lg"
+            className="w-full cursor-pointer sm:w-auto"
+            leadingIcon={<ArrowLeft aria-hidden="true" />}
+            onClick={handleBack}
+            disabled={isPending}
+          >
+            Back
+          </Button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+            <p className="text-body-sm text-fg-secondary sm:mr-1">
+              Add at least one slot and your suburb to continue.
+            </p>
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              className="w-full cursor-pointer sm:w-auto"
+              loading={isPending}
+              trailingIcon={isPending ? null : <ArrowRight aria-hidden="true" />}
+            >
+              {isPending ? 'Saving…' : 'Continue to references'}
             </Button>
           </div>
         </div>

@@ -117,7 +117,7 @@ function CountrySelect({ value, onChange, disabled }) {
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search countries"
             aria-label="Search countries"
-            className="mb-2 h-10 w-full rounded-sm border border-border-default bg-bg-primary px-3 text-body-sm text-fg-primary outline-none placeholder:text-fg-tertiary focus-visible:border-border-brand focus-visible:shadow-[0_0_0_1px_var(--border-brand)]"
+            className="mb-2 h-10 w-full rounded-sm border border-border-default bg-bg-secondary px-3 text-body-sm text-fg-primary outline-none placeholder:text-fg-tertiary transition-colors hover:border-border-strong focus-visible:border-border-brand focus-visible:bg-bg-primary focus-visible:shadow-none"
           />
           <ul role="listbox" aria-label="Country" className="max-h-60 overflow-y-auto">
             {matches.length === 0 ? (

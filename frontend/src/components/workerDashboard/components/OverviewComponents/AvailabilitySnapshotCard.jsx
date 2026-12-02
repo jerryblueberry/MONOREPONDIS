@@ -16,11 +16,16 @@ const AvailabilitySnapshotCard = ({ availability = {} }) => {
   const place = suburb || location;
 
   return (
-    <section aria-labelledby="overview-availability-heading" className="min-w-0">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id="overview-availability-heading" className="min-w-0 text-body-md font-semibold text-fg-primary">
-          Availability
-        </h2>
+    <section aria-labelledby="overview-availability-heading" className="flex h-full min-w-0 flex-col">
+      <div className="flex min-h-11 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="overview-availability-heading" className="text-body-md font-semibold text-fg-primary">
+            Availability
+          </h2>
+          <p className="mt-1 text-body-sm text-fg-secondary">
+            {hasAvailability ? 'Ready for bookings' : 'No schedule published yet'}
+          </p>
+        </div>
         <Button
           type="button"
           variant="link"
@@ -32,11 +37,8 @@ const AvailabilitySnapshotCard = ({ availability = {} }) => {
           Manage
         </Button>
       </div>
-      <p className="mt-1 text-body-sm text-fg-secondary">
-        {hasAvailability ? 'Ready for bookings' : 'No schedule published yet'}
-      </p>
 
-      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4">
+      <dl className="mt-5 grid flex-1 grid-cols-2 content-start gap-x-6 gap-y-4">
         <div className="min-w-0 col-span-2 sm:col-span-1">
           <dt className="text-body-sm text-fg-secondary">Suburb</dt>
           <dd

@@ -91,8 +91,27 @@ const parseOcrDate = (raw, as = 'dayjs') => {
   }
 
   const text = String(raw).trim();
-  const parsed = dayjs(text, ['DD/MM/YYYY', 'D/M/YYYY', 'YYYY-MM-DD'], true);
-  if (!parsed.isValid()) return null;
+  const parsed = dayjs(
+    text,
+    [
+      'DD/MM/YYYY',
+      'D/M/YYYY',
+      'DD-MM-YYYY',
+      'D-M-YYYY',
+      'DD.MM.YYYY',
+      'D.M.YYYY',
+      'YYYY-MM-DD',
+      'YYYY-MM-DDTHH:mm:ssZ',
+      'YYYY-MM-DDTHH:mm:ss.SSSZ',
+    ],
+    true,
+  );
+  if (!parsed.isValid()) {
+    // Last resort: native Date for ISO-like strings OCR may emit
+    const fallback = new Date(text);
+    if (Number.isNaN(fallback.getTime())) return null;
+    return as === 'date' ? fallback : dayjs(fallback);
+  }
   return as === 'date' ? parsed.toDate() : parsed;
 };
 
@@ -157,8 +176,11 @@ export const flattenOcrFields = (fields, options = {}) => {
 
   if (!sourceFields || typeof sourceFields !== 'object') return {};
 
-  const keys = Array.isArray(targetFields) && targetFields.length > 0
-    ? targetFields
+  // Prefer requested host keys, but always include anything we gap-filled from
+  // fields_internal (dates/issuer/name) even when Mongo requiredFields were thin.
+  const requested = Array.isArray(targetFields) ? targetFields.filter(Boolean) : []
+  const keys = requested.length > 0
+    ? [...new Set([...requested, ...Object.keys(sourceFields)])]
     : Object.keys(sourceFields);
 
   const result = {};
@@ -167,9 +189,13 @@ export const flattenOcrFields = (fields, options = {}) => {
     if (key === 'documents') continue;
 
     const envelope = sourceFields[key];
-    const raw = envelope && typeof envelope === 'object' && 'value' in envelope
+    let raw = envelope && typeof envelope === 'object' && 'value' in envelope
       ? envelope.value
       : envelope;
+    // Host projection sometimes returns insuranceType as ["Third party…"]
+    if (Array.isArray(raw)) {
+      raw = firstNonEmptyString(raw)
+    }
     if (raw == null || raw === '') continue;
 
     if (DATE_FIELDS.has(key)) {
@@ -251,8 +277,33 @@ export const mergeOcrIntoEmptyFields = (currentValues = {}, ocrValues = {}, opti
 };
 
 /**
+ * Apply every usable OCR value from the newest document (replaces prior suggestions).
+ * @param {Record<string, unknown>} ocrValues
+ * @returns {Record<string, unknown>}
+ */
+export const mergeOcrFromNewestDocument = (ocrValues = {}) => {
+  const next = {};
+  for (const [key, value] of Object.entries(ocrValues)) {
+    if (key === 'documents') continue;
+    if (isEmptyValue(value)) continue;
+    next[key] = value;
+  }
+  return next;
+};
+
+/**
  * @param {object|null|undefined} ocrResponse - DocumentExtractionResponse (or axios `data.data`)
- * @param {{ dateAs?: 'dayjs'|'date', targetFields?: string[], currentValues?: Record<string, unknown> }} [options]
+ * @param {{
+ *   dateAs?: 'dayjs'|'date',
+ *   targetFields?: string[],
+ *   currentValues?: Record<string, unknown>,
+ *   insuranceOptions?: string[],
+ *   degreeOptions?: string[],
+ *   overwrite?: 'empty'|'newest',
+ * }} [options]
+ *   overwrite:
+ *   - 'newest' (default for new uploads) — apply OCR values from this image onto the form
+ *   - 'empty' — only fill blank fields so prior manual entry wins
  */
 export const mapOcrResponseToFormPatch = (ocrResponse, options = {}) => {
   const status = ocrResponse?.extraction_status;
@@ -264,25 +315,60 @@ export const mapOcrResponseToFormPatch = (ocrResponse, options = {}) => {
     ? options.insuranceOptions
     : PREDEFINED_INSURANCE_TYPES;
   const degreeOptions = options.degreeOptions || [];
+  const overwrite = options.overwrite === 'empty' ? 'empty' : 'newest';
+
+  // Newest-document mode: include required targets plus any host keys OCR returned
+  // so a re-upload can refresh issuer/dates/etc. that were not empty before.
+  const responseFieldKeys = Object.keys(
+    ocrResponse?.fields && typeof ocrResponse.fields === 'object'
+      ? ocrResponse.fields
+      : {},
+  );
+  const baseTargets = Array.isArray(options.targetFields) ? options.targetFields : [];
+  const targetFields = overwrite === 'newest'
+    ? [...new Set([...baseTargets, ...responseFieldKeys])]
+    : options.targetFields;
 
   const flattened = flattenOcrFields(ocrResponse?.fields, {
     dateAs: options.dateAs || 'dayjs',
-    targetFields: options.targetFields,
+    targetFields,
     insuranceOptions,
     degreeOptions,
     extras: ocrResponse?.extras,
   });
-  const patch = mergeOcrIntoEmptyFields(options.currentValues || {}, flattened, {
-    insuranceOptions,
-    degreeOptions,
-  });
+
+  const patch = overwrite === 'empty'
+    ? mergeOcrIntoEmptyFields(options.currentValues || {}, flattened, {
+      insuranceOptions,
+      degreeOptions,
+    })
+    : mergeOcrFromNewestDocument(flattened);
+
+  const aiSuggestedKeys = Object.entries(
+    ocrResponse?.fields && typeof ocrResponse.fields === 'object'
+      ? ocrResponse.fields
+      : {},
+  )
+    .filter(([, envelope]) => {
+      const source = envelope && typeof envelope === 'object' ? envelope.source : null
+      return source === 'groq' || source === 'local_llm'
+    })
+    .map(([key]) => key)
+    .filter((key) => Object.prototype.hasOwnProperty.call(patch, key))
+
+  const llmAssist = ocrResponse?.extras?.llm_assist || null
+  const extractionContext = ocrResponse?.extras?.extraction_context || null
 
   return {
     patch,
     filledKeys: Object.keys(patch),
+    aiSuggestedKeys,
+    llmAssist,
+    extractionContext,
     status,
     warnings: ocrResponse?.warnings || [],
     documentId: ocrResponse?.document_id || null,
     hostFieldMode: Boolean(ocrResponse?.host_field_mode),
+    overwrite,
   };
 };

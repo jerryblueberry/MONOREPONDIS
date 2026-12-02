@@ -1,6 +1,8 @@
 const express = require('express');
 const router = express.Router();
 const onBoardingController = require('../controllers/worker-profile-controller')
+const workerSettingsController = require('../controllers/worker-settings-controller');
+const documentExpiryController = require('../controllers/document-expiry-controller');
 const authMiddleware = require('../middlewares/authMiddleware');
 const profileCompletionMiddleware = require('../middlewares/profileCompletionMiddleware')
 const onboardingAudit = require('../middlewares/onboardingAudit');
@@ -10,6 +12,18 @@ router.use(onboardingAudit);
 //  Left for verify email check?????
 router.use(profileCompletionMiddleware.calculateProfileCompletion);
 
+// Phase 2 — worker notification preferences
+router.get(
+  '/settings/notifications',
+  authMiddleware.restrictTo('worker'),
+  workerSettingsController.getNotifications
+);
+router.patch(
+  '/settings/notifications',
+  authMiddleware.restrictTo('worker'),
+  workerSettingsController.updateNotifications
+);
+
 router.get('/status',onBoardingController.getStatus);
 router.get('/overview', onBoardingController.getOverview);
 router.post('/step/profile',  onBoardingController.saveProfileStep);
@@ -17,6 +31,16 @@ router.put('/update-profile', onBoardingController.updateProfile); // New route 
 router.post('/step/availability',onBoardingController.saveAvailabilityStep);
 router.post('/step/certifications' ,onBoardingController.saveCertificationStep);
 // Certification view/update by type id
+router.get(
+  '/documents/expiry',
+  authMiddleware.restrictTo('worker'),
+  documentExpiryController.workerExpiryList,
+);
+router.post(
+  '/certifications/:certId/replace',
+  authMiddleware.restrictTo('worker'),
+  documentExpiryController.workerReplace,
+);
 router.get('/certifications/:typeId', onBoardingController.getCertificationByType);
 router.put('/certifications/:typeId', onBoardingController.updateCertificationByType);
 // Delete a specific document on a certification by its Cloudinary publicId

@@ -90,7 +90,7 @@ const User = require('./user-model');
 	 * Extensible for future requirements (insurance, certifications, etc.)
 	 */
 	const DOCUMENT_TYPES = [
-		'ID', 'NDIS_Plan', 'ABN_Certificate', 'Insurance',
+		'ID', 'Driving_Licence', 'NDIS_Plan', 'ABN_Certificate', 'Insurance',
 		'Consent_Form', 'Medical_Records', 'Other'
 	];
 
@@ -304,12 +304,18 @@ const User = require('./user-model');
 					fileName: { type: String, trim: true }, // Original filename
 					fileSize: { type: Number }, // File size in bytes
 					mimeType: { type: String, trim: true }, // e.g., "application/pdf", "image/jpeg"
+					// OCR / identity fields (optional — filled from Document Intelligence)
+					number: { type: String, trim: true }, // Licence / policy / document number
+					issuer: { type: String, trim: true },
+					country: { type: String, trim: true },
+					holderName: { type: String, trim: true }, // Name printed on the document
+					issuedAt: { type: Date },
 					verified: { type: Boolean, default: false },
 					verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
 					verifiedAt: { type: Date },
 					uploadedAt: { type: Date, default: Date.now },
 					uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-					expiresAt: { type: Date }, // For documents with expiration (insurance, plans)
+					expiresAt: { type: Date }, // For documents with expiration (insurance, plans, ID)
 					notes: { type: String, trim: true },
 				},
 			],
@@ -585,6 +591,17 @@ const User = require('./user-model');
 				flaggedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // Who set the flag
 			},
 
+			/**
+			 * Cached matching readiness (ops console). Source of truth remains computeClientReadiness.
+			 */
+			readinessSummary: {
+				readyForMatching: { type: Boolean, default: null },
+				blockerCodes: [String],
+				warningCodes: [String],
+				evaluatedAt: Date,
+				policyVersion: { type: String, default: 'v1-static' },
+			},
+
 			// ═══════════════════════════════════════════════════════════════════
 			// PREFERENCES (OPTIONAL - Individual Clients Only)
 			// ═══════════════════════════════════════════════════════════════════
@@ -670,15 +687,20 @@ const User = require('./user-model');
 				},
 
 				availability: [
-
 					{
-
-						day: { type: String, enum: DAYS },
-
-						timeSlots: [{ type: String, enum: TIME_SLOTS }],
-
+						_id: false,
+						day: { type: String, enum: DAYS, required: true },
+						timeSlots: {
+							type: [{ type: String, enum: TIME_SLOTS }],
+							validate: {
+								validator(slots) {
+									if (!Array.isArray(slots) || slots.length === 0) return false;
+									return new Set(slots).size === slots.length;
+								},
+								message: 'Each day needs one or more unique time slots',
+							},
+						},
 					},
-
 				],
 
 				// ─── Cultural Preferences ────────────────────────────────────
@@ -944,6 +966,11 @@ const User = require('./user-model');
 	clientProfileSchema.index({ 'flags.highValueClient': 1 });
 	clientProfileSchema.index({ 'flags.onHold': 1 });
 	clientProfileSchema.index({ 'flags.flaggedAt': -1 });
+	clientProfileSchema.index({
+		'readinessSummary.readyForMatching': 1,
+		status: 1,
+		updatedAt: -1,
+	});
 
 	// Locale settings index (for region-based queries)
 	clientProfileSchema.index({ 'localeSettings.timezone': 1 });

@@ -27,13 +27,17 @@ Product screens use one sans and the sizes in `src/styles/theme.css`. Do not set
 
 Care and admin work is read quickly, often on a shared monitor. Anything a person must read to finish a task is at least 14px. 12px (`text-ui-xs`, Badge `size="sm"`) is not used. Display sizes above `text-display-xs` are for marketing, not the product.
 
-| Role | Class | Size | Weight | Use |
+| Role | Class | Size (desktop) | Weight | Use |
 | --- | --- | --- | --- | --- |
 | Page title | `text-display-xs` | 24px | 600 | One `h1` per screen |
 | Record value | `text-body-md` | 16px | 400, name 500 | Table cells, the value a person scans |
 | Task text | `text-body-sm` | 14px | 400 | Description, breadcrumb, inputs, pagination, secondary lines such as email |
 | Status | Badge `size="lg"` (`text-ui-md`) | 14px | 500 | Role and status chips |
 | Column title | `text-ui-sm` | 13px | 500 | `TableHead` only. Do not restyle it |
+
+### Responsive type (root — do not per-page)
+
+Mobile density is controlled once in `src/styles/responsive-type.css`, imported from `index.css`. It scales `html` rem and re-locks `--text-*` tokens under 768px / 480px so **admin, client, and worker** all pick it up. Prefer token classes everywhere; do not add page-level `text-[…]` or mobile `text-*` overrides for “make fonts smaller.” Spacing stays on px tokens, so layout does not shrink with type. Task text stays ≥14px after scaling.
 
 Dates, counts, pages, money, and identifiers use `tabular-nums` so columns stay aligned. Do not add `leading-*` or `tracking-*` on these classes; the token already sets line height and letter spacing. A supporting sentence stays within `max-w-2xl`.
 
@@ -53,7 +57,7 @@ A phone number uses `PhoneNumberField` from `src/components/ui/fields/PhoneField
 
 A required label keeps a red asterisk (`text-fg-error`). The asterisk is hidden from assistive tech; the control itself stays `required`. Work history and reference labels use that same red asterisk.
 
-Text fields, time fields, and selects share one chrome, owned by `Input` in `src/components/ui/input`. At rest the fill is `bg-bg-secondary` and the line is a single `border-border-default`. Hover moves that line to `border-border-strong`. Focus is one `border-border-brand` and the fill returns to `bg-bg-primary`, with no second ring and no focus glow on the field. An invalid field uses one `border-border-error`. A native select sits in the same wrapper, including the day select. Do not give a field its own border, fill, or focus shadow.
+Text fields, time fields, and selects share one chrome, owned by `Input` in `src/components/ui/input`. At rest the fill is `bg-bg-secondary` and the line is a single `border-border-default`. Hover moves that line to `border-border-strong`. **Focus is a minimal 1px `border-border-brand` only** — the fill returns to `bg-bg-primary`, with **no** second ring, **no** `shadow-glow-focus`, and **no** outer blue halo on the field. An invalid field uses one `border-border-error`. A native select uses the same rule (`filterSelectClass` / `filterFieldClass`): brand border on focus, never a glow. Do not give a field its own border, fill, or focus shadow. Buttons and icon controls may still use `shadow-glow-focus` for keyboard focus; **inputs do not**.
 
 ### Admin directory filter bars
 
@@ -88,7 +92,7 @@ A side editor, such as edit availability, uses `FormDrawer` from the same folder
 
 Record tabs (`RecordTabs`) are a true tab strip, not a segmented pill track. The list has a hairline `border-y border-border-default`. Each tab is label-width, `h-12` (same height as default text fields), with a `border-b-2` that sits on the bottom rule (`-mb-px`). The selected tab uses `border-border-brand`, `text-fg-brand`, and medium weight. Idle tabs use `border-transparent` and `text-fg-secondary`. Hover (unselected only) moves the underline to `border-border-strong` and the label to `text-fg-primary`—never the brand fill—so hover stays distinct from selected. Prefer wrapping over a horizontal scrollbar when labels do not fit; avoid `overflow-x-auto` on short section strips (profile, settings). Do not put record tabs on a `bg-bg-secondary` pill track. On the dashboard, directory shortcuts stay on the title row; those stay a bordered elevated track, separate from `RecordTabs`.
 
-Add user is `/users/add`, inside the same navbar and sidebar as the directory. The form uses the fields stored on the account: first name, last name, email, phone, password, and role. Phone is optional. Its country list comes from the phone number library, and the number is checked for that country before it is saved. Role choices come from the directory filters, which follow the user record (`worker`, `client`, `employer`, `admin`). Labels are `text-body-sm`, inputs are `text-body-sm`, and the fields sit 16px apart.
+Add user is `/users/add`, inside the same navbar and sidebar as the directory. The form uses shared Paubha `Input`, `PhoneField` / `PhoneNumberField`, and `filterSelectClass` — not one-off bare `<input>` chrome. Fields: first name, last name, email, phone (optional), password, role. Role choices come from the directory filters (`worker`, `client`, `employer`, `admin`). By default the account is **unverified**: create sends the same verification email as public signup; opening the link marks `isVerified`. Admins may opt in to “Mark verified now (skip email)” when creating staff they already trust. Labels are `text-body-sm font-medium`, values use `Input` `size="md"` (`text-body-sm`), and the fields sit 16px apart.
 
 An account, worker, or client record leads with the name, then the status badges, then one description. Header actions sit at the end of that row and wrap underneath on a narrow screen. Inside a card, the label is `text-body-sm` and the value is `text-body-md`. On a narrow screen the label sits above the value. From `sm` upward the labels share one column and the values share the next, so email, phone, money, and skill lists read down the page. Dates, counts, money, and phone numbers use `tabular-nums`.
 

@@ -13,6 +13,61 @@ export const PREFERRED_AGE_GROUP = ['any', '18-25', '26-40', '41-60', '60+']
 export const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 export const TIME_SLOTS = ['morning', 'afternoon', 'evening']
 
+export const DAY_LABELS = {
+  mon: 'Monday',
+  tue: 'Tuesday',
+  wed: 'Wednesday',
+  thu: 'Thursday',
+  fri: 'Friday',
+  sat: 'Saturday',
+  sun: 'Sunday',
+}
+
+export const DAY_SHORT_LABELS = {
+  mon: 'Mon',
+  tue: 'Tue',
+  wed: 'Wed',
+  thu: 'Thu',
+  fri: 'Fri',
+  sat: 'Sat',
+  sun: 'Sun',
+}
+
+/** Rough windows for care scheduling UX — not hard booking constraints. */
+export const TIME_SLOT_LABELS = {
+  morning: 'Morning',
+  afternoon: 'Afternoon',
+  evening: 'Evening',
+}
+
+export const TIME_SLOT_HINTS = {
+  morning: '6am–12pm',
+  afternoon: '12–5pm',
+  evening: '5–9pm',
+}
+
+export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri']
+export const WEEKEND_DAYS = ['sat', 'sun']
+
+/** One row per day, unique slots in canonical order, empty days dropped. */
+export function normalizeAvailability(value) {
+  if (!Array.isArray(value)) return []
+  const byDay = new Map()
+  for (const entry of value) {
+    if (!entry?.day || !DAYS.includes(entry.day)) continue
+    const bucket = byDay.get(entry.day) || new Set()
+    for (const slot of entry.timeSlots || []) {
+      if (TIME_SLOTS.includes(slot)) bucket.add(slot)
+    }
+    byDay.set(entry.day, bucket)
+  }
+  return DAYS.map((day) => {
+    const slots = byDay.get(day)
+    if (!slots?.size) return null
+    return { day, timeSlots: TIME_SLOTS.filter((slot) => slots.has(slot)) }
+  }).filter(Boolean)
+}
+
 // Display label mappings for better UI (human-readable)
 export const SUPPORT_CATEGORY_LABELS = {
   'core_supports': 'Core Supports',

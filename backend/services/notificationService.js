@@ -162,11 +162,21 @@ class NotificationService {
         throw new Error(`Recipient with ID ${recipientId} not found`);
       }
 
-      // Honour client notification preferences (in-app + category + quiet hours)
+      // Honour role notification preferences (in-app + category + quiet hours)
       if (recipient.role === 'client') {
         const allowed = await this.shouldNotifyClient(recipientId, type);
         if (!allowed) {
           logger.info(`Notification suppressed by client prefs for ${recipientId}`, { type, title });
+          return {
+            success: true,
+            suppressed: true,
+            data: null,
+          };
+        }
+      } else if (recipient.role === 'worker') {
+        const allowed = await this.shouldNotifyWorker(recipientId, type);
+        if (!allowed) {
+          logger.info(`Notification suppressed by worker prefs for ${recipientId}`, { type, title });
           return {
             success: true,
             suppressed: true,
@@ -717,6 +727,34 @@ class NotificationService {
     if (start === end) return true;
     if (start < end) return mins >= start && mins < end;
     return mins >= start || mins < end;
+  }
+
+  /**
+   * Gate worker in-app notifications via WorkerProfile prefs (Phase 2).
+   * @param {string} workerUserId
+   * @param {string} eventKind
+   */
+  static async shouldNotifyWorker(workerUserId, eventKind) {
+    if (!workerUserId || !mongoose.Types.ObjectId.isValid(String(workerUserId))) {
+      return false;
+    }
+    const WorkerProfile = require('../models/worker-profile-model');
+    const {
+      mergeWorkerNotificationPreferences,
+      workerPreferenceAllows,
+    } = require('./workerNotificationPreferences');
+    const profile = await WorkerProfile.findOne({ user: workerUserId })
+      .select('notificationPreferences')
+      .lean();
+    if (!profile) return true;
+
+    const prefs = mergeWorkerNotificationPreferences(profile.notificationPreferences);
+    if (prefs.inApp?.enabled === false) return false;
+    if (!workerPreferenceAllows(prefs, eventKind)) return false;
+    if (this.isInQuietHours(prefs.quietHours) && String(eventKind || '').toLowerCase() !== 'message') {
+      return false;
+    }
+    return true;
   }
 
   /**

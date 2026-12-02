@@ -16,11 +16,26 @@ router.post(
   authMiddleware.restrictTo('worker'),
   jobController.applyToJob
 );
+router.delete(
+  '/:id/apply',
+  authMiddleware.restrictTo('worker'),
+  jobController.withdrawFromJob
+);
 
 // Client job CRUD
 router.post('/', authMiddleware.restrictTo('client'), jobController.createJob);
 router.get('/mine', authMiddleware.restrictTo('client'), jobController.listMyJobs);
 router.get('/:id/matches', authMiddleware.restrictTo('client'), jobController.getJobMatches);
+router.get(
+  '/:id/applicants',
+  authMiddleware.restrictTo('client'),
+  jobController.listApplicants
+);
+router.patch(
+  '/:id/applicants/:workerUserId',
+  authMiddleware.restrictTo('client'),
+  jobController.updateApplicant
+);
 router.post('/:id/publish', authMiddleware.restrictTo('client'), jobController.publishJob);
 router.post('/:id/cancel', authMiddleware.restrictTo('client'), jobController.cancelJob);
 router.post('/:id/fill', authMiddleware.restrictTo('client'), jobController.fillJob);
