@@ -1,0 +1,90 @@
+# nginx front door for the Cloudflare tunnel demo (rendered by scripts/demo-share.sh).
+# Placeholders: __RUN_DIR__ __MIME_TYPES__ __WEB_PORT__ __API_PORT__ __DIST_DIR__ __SNIPPETS__
+#
+# One origin for the browser: static frontend + same-origin /api. OCR is not routed here
+# on purpose: the API calls it server-side on loopback.
+worker_processes 2;
+daemon off;
+pid "__RUN_DIR__/nginx.pid";
+error_log "__RUN_DIR__/nginx-error.log" warn;
+
+events {
+  worker_connections 1024;
+}
+
+http {
+  include "__MIME_TYPES__";
+  default_type application/octet-stream;
+
+  access_log off;
+  server_tokens off;
+  sendfile on;
+  tcp_nopush on;
+  keepalive_timeout 65;
+
+  # Everything nginx needs to write lives under the run dir (no root, no system paths).
+  client_body_temp_path "__RUN_DIR__/tmp/client_body";
+  proxy_temp_path       "__RUN_DIR__/tmp/proxy";
+  fastcgi_temp_path     "__RUN_DIR__/tmp/fastcgi";
+  uwsgi_temp_path       "__RUN_DIR__/tmp/uwsgi";
+  scgi_temp_path        "__RUN_DIR__/tmp/scgi";
+
+  # Document uploads (OCR) go through /api.
+  client_max_body_size 25m;
+
+  gzip on;
+  gzip_comp_level 5;
+  gzip_min_length 1024;
+  gzip_vary on;
+  gzip_proxied any;
+  gzip_types text/plain text/css application/javascript application/json application/wasm image/svg+xml;
+
+  upstream demo_api {
+    server 127.0.0.1:__API_PORT__;
+    keepalive 16;
+  }
+
+  server {
+    listen 127.0.0.1:__WEB_PORT__;
+    server_name _;
+
+    root "__DIST_DIR__";
+    index index.html;
+
+    # The API and the tunnel terminate TLS upstream; tell the app the original scheme.
+    location /api/ {
+      proxy_pass http://demo_api;
+      proxy_http_version 1.1;
+      proxy_set_header Connection "";
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_connect_timeout 5s;
+      proxy_read_timeout 120s;   # OCR processing can be slow
+      proxy_send_timeout 120s;
+      include "__SNIPPETS__/security-headers.conf";
+      add_header Cache-Control "no-store" always;
+    }
+
+    # Hashed build assets: cache forever.
+    location /assets/ {
+      try_files $uri =404;
+      include "__SNIPPETS__/security-headers.conf";
+      add_header Cache-Control "public, max-age=31536000, immutable" always;
+    }
+
+    # Keep demo links out of search engines.
+    location = /robots.txt {
+      default_type text/plain;
+      return 200 "User-agent: *\nDisallow: /\n";
+    }
+
+    # SPA: any unknown path serves the app shell; never cache it so a new build is picked up.
+    location / {
+      try_files $uri $uri/ /index.html;
+      include "__SNIPPETS__/security-headers.conf";
+      add_header Cache-Control "no-cache" always;
+    }
+  }
+}

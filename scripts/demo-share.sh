@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Share the local stack (frontend + API + OCR) through ONE Cloudflare tunnel.
+# Share the local stack (frontend + API + OCR) through ONE Cloudflare tunnel, fronted by nginx.
 #
-#   browser -> https://<host> -> cloudflared -> vite preview (:4173)
-#                                                |- static build (frontend/dist-demo)
-#                                                '- /api -> demo backend (:8100) -> OCR (:8001, loopback only)
+#   browser -> https://<random>.trycloudflare.com -> cloudflared -> nginx (127.0.0.1:8088)
+#                                                                    |- static build (frontend/dist-demo)
+#                                                                    '- /api -> demo backend (:8100) -> OCR (:8001, loopback only)
 #
 # Only the web origin is public. The API and OCR stay on localhost; the backend
 # reaches OCR server-side, so OCR never needs a public URL.
 #
-# Run by hand:      bash scripts/demo-share.sh      (Ctrl+C stops what it started)
-# Run at login:     bash scripts/demo-autostart.sh install
+# Normally run through the control script:   scripts/demo.sh up | down | restart | status | url | logs
+# Foreground (Ctrl+C stops everything):      bash scripts/demo-share.sh
 #
 # Optional config (kept OUTSIDE the repo): ~/.config/saasndis-demo.env
-#   CF_TUNNEL_NAME=saasndis-demo            # named tunnel (stable URL; needs `cloudflared tunnel login`)
+#   CF_TUNNEL_NAME=saasndis-demo            # named tunnel (stable URL; needs a Cloudflare domain)
 #   CF_TUNNEL_HOSTNAME=demo.example.com     # hostname routed to that tunnel
 #   OCR_DIR=/path/to/OCR  DEMO_API_PORT=8100  REBUILD=1  SKIP_BUILD=1
 set -euo pipefail
@@ -23,16 +23,17 @@ CONFIG_FILE="${DEMO_CONFIG_FILE:-$HOME/.config/saasndis-demo.env}"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOG_DIR="${DEMO_LOG_DIR:-$HOME/Library/Logs/saasndis-demo}"
+RUN_DIR="$LOG_DIR/run"
 API_PORT="${DEMO_API_PORT:-8100}"
-WEB_PORT=4173
+WEB_PORT="${DEMO_WEB_PORT:-8088}"
 OCR_PORT=8001
 OCR_DIR="${OCR_DIR:-$HOME/Documents/Sajan Python/OCR}"
 DEMO_DIST="dist-demo"
 STARTED_PIDS=""
 
-mkdir -p "$LOG_DIR"
+mkdir -p "$LOG_DIR" "$RUN_DIR/tmp"
 # Keep logs bounded: truncate anything over ~5 MB from a previous run.
-for f in "$LOG_DIR"/*.log; do
+for f in "$LOG_DIR"/*.log "$RUN_DIR"/*.log; do
   # BSD stat (macOS) and GNU stat (Linux) differ
   [ -f "$f" ] && [ "$(stat -c %s "$f" 2>/dev/null || stat -f %z "$f")" -gt 5242880 ] && : >"$f"
 done
@@ -55,6 +56,7 @@ wait_for_port() {
 cleanup() {
   trap - EXIT INT TERM
   log "Stopping demo processes..."
+  rm -f "$LOG_DIR/url.txt"   # the link is dead once the tunnel stops
   for pid in $STARTED_PIDS; do kill "$pid" 2>/dev/null || true; done
   wait 2>/dev/null || true
 }
@@ -62,12 +64,15 @@ trap cleanup EXIT INT TERM
 
 # --- preflight --------------------------------------------------------------
 command -v cloudflared >/dev/null || fail "cloudflared missing. Install: brew install cloudflared"
+command -v nginx >/dev/null || fail "nginx missing. Install: brew install nginx"
 command -v node >/dev/null || fail "node missing from PATH ($PATH)"
-port_open "$API_PORT" && fail "Port $API_PORT is busy. Free it: lsof -nP -iTCP:$API_PORT -sTCP:LISTEN"
-port_open "$WEB_PORT" && fail "Port $WEB_PORT is busy. Free it: lsof -nP -iTCP:$WEB_PORT -sTCP:LISTEN"
+for entry in "API:$API_PORT" "web:$WEB_PORT"; do
+  port_open "${entry##*:}" && fail "${entry%%:*} port ${entry##*:} is busy. Run 'scripts/demo.sh down' or: lsof -nP -iTCP:${entry##*:} -sTCP:LISTEN"
+done
 [ -f "$ROOT/backend/.env" ] || fail "backend/.env missing (copy backend/.env.example)"
+rm -f "$LOG_DIR/url.txt"
 
-# --- keep the host awake while the demo runs (macOS only; Linux servers stay up anyway) ---
+# --- keep the host awake while the demo runs (macOS only) ---------------------
 if command -v caffeinate >/dev/null 2>&1; then
   caffeinate -i -s -w $$ >/dev/null 2>&1 &
   STARTED_PIDS="$STARTED_PIDS $!"
@@ -108,6 +113,21 @@ else
   log "Frontend build is up to date"
 fi
 
+# --- nginx: render config for this run, validate, start ------------------------
+log "Starting nginx on 127.0.0.1:$WEB_PORT"
+MIME_TYPES="$(brew --prefix 2>/dev/null || echo /opt/homebrew)/etc/nginx/mime.types"
+[ -f "$MIME_TYPES" ] || MIME_TYPES="/usr/local/etc/nginx/mime.types"
+[ -f "$MIME_TYPES" ] || fail "nginx mime.types not found"
+sed -e "s#__RUN_DIR__#$RUN_DIR#g" \
+    -e "s#__MIME_TYPES__#$MIME_TYPES#g" \
+    -e "s#__WEB_PORT__#$WEB_PORT#g" \
+    -e "s#__API_PORT__#$API_PORT#g" \
+    -e "s#__DIST_DIR__#$FRONT/$DEMO_DIST#g" \
+    -e "s#__SNIPPETS__#$ROOT/deploy/nginx#g" \
+    "$ROOT/deploy/nginx/demo.conf.template" >"$RUN_DIR/nginx.conf"
+nginx -t -c "$RUN_DIR/nginx.conf" -p "$RUN_DIR/" >"$LOG_DIR/nginx-test.log" 2>&1 \
+  || fail "nginx config invalid. See $LOG_DIR/nginx-test.log"
+
 # --- tunnel first: the backend needs the public URL for CORS and email links ---
 if [ -n "${CF_TUNNEL_NAME:-}" ] && [ -n "${CF_TUNNEL_HOSTNAME:-}" ]; then
   log "Starting named tunnel $CF_TUNNEL_NAME -> https://$CF_TUNNEL_HOSTNAME"
@@ -139,13 +159,11 @@ API_PID=$!
 STARTED_PIDS="$STARTED_PIDS $API_PID"
 wait_for_port "API" "$API_PORT" 60
 
-# --- production build served + /api proxied ---------------------------------
-log "Serving $DEMO_DIST on :$WEB_PORT"
-(cd "$FRONT" && DEMO_API_TARGET="http://127.0.0.1:$API_PORT" \
-  exec ./node_modules/.bin/vite preview --outDir "$DEMO_DIST" >"$LOG_DIR/preview.log" 2>&1 </dev/null) &
+# --- nginx serves the build and proxies /api ----------------------------------
+(exec nginx -c "$RUN_DIR/nginx.conf" -p "$RUN_DIR/" >"$LOG_DIR/nginx.log" 2>&1 </dev/null) &
 WEB_PID=$!
 STARTED_PIDS="$STARTED_PIDS $WEB_PID"
-wait_for_port "Preview" "$WEB_PORT" 30
+wait_for_port "nginx" "$WEB_PORT" 30
 
 # --- verify through the public URL (new hostnames can take a few seconds) ---
 log "Verifying $PUBLIC_URL (DNS for a new link can take up to ~2 min) ..."
@@ -171,15 +189,15 @@ else
   echo "  Public health check: not reachable yet. Wait ~10s and retry; logs in $LOG_DIR"
   notify "Demo started but not reachable yet: $PUBLIC_URL"
 fi
-echo "  Logs: $LOG_DIR   |   Stop: Ctrl+C"
+echo "  Logs: $LOG_DIR"
 echo "  Notes: quick-tunnel links change every start; Google sign-in needs a stable domain (use email login)."
 echo
 
-# --- supervise: exit if any core process dies (launchd restarts us) -----------
+# --- supervise: exit if any core process dies ----------------------------------
 while true; do
-  for entry in "tunnel:$TUNNEL_PID" "api:$API_PID" "preview:$WEB_PID"; do
+  for entry in "tunnel:$TUNNEL_PID" "api:$API_PID" "nginx:$WEB_PID"; do
     name="${entry%%:*}"; pid="${entry##*:}"
-    kill -0 "$pid" 2>/dev/null || { notify "Demo process '$name' stopped; restarting"; fail "$name process exited. See $LOG_DIR/$name.log"; }
+    kill -0 "$pid" 2>/dev/null || { notify "Demo process '$name' stopped"; fail "$name process exited. See $LOG_DIR/$name.log"; }
   done
   sleep 5
 done
