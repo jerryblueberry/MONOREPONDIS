@@ -59,6 +59,8 @@ cleanup() {
   rm -f "$LOG_DIR/url.txt"   # the link is dead once the tunnel stops
   for pid in $STARTED_PIDS; do kill "$pid" 2>/dev/null || true; done
   wait 2>/dev/null || true
+  # Exit now: otherwise the supervisor loop resumes and reports the stopped tunnel as a failure.
+  exit 0
 }
 trap cleanup EXIT INT TERM
 
